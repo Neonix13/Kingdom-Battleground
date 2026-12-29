@@ -14,7 +14,7 @@ Nouveau:
 - IA plus fine (à préciser : ce qui gêne dans son jeu)
 - duel de généraux jouable (docs/refonte-tour.md)
 - bonus propres à chaque unité à revoir (docs/refonte-tour.md)
-- équilibre des généraux à revoir après la refonte (parties entre IA : Mou Bu gagne 73 % de ses parties, Ou Ki 51 %, Ri Boku 25 % ; un duel dans 55 % des parties)
+- équilibre des généraux à revoir après la refonte (parties entre IA : Mou Bu gagne 70 % de ses parties, Ou Ki 50 %, Ri Boku 29 % ; un duel dans 53 % des parties)
 - tutoriel : encore sur l'ancien mode Tour par tour
 - après un redémarrage du serveur, l'IA d'une partie en cours ne joue plus
 
