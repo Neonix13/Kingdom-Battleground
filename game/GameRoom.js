@@ -1444,6 +1444,7 @@ class GameRoom {
     // the hex the unit starts on does not change its speed: terrain is paid step by step, on entering each hex
     let speed = Math.max(unit.speed > 0 ? 1 : 0, unit.speed + (stance.vitesse || 0));
     if (this.isNight() && speed > 0) speed = Math.max(1, speed - RULES.night.speedMalus);
+    if (speed > 0 && unit.engagedWith && unit.engagedWith.length) speed = Math.max(1, speed - RULES.turn.engagedSpeed);
     const ab = this.ability(unit);
     if (ab && ab.type === 'speed_free' && !this._enemyAdjacent(unit)) speed += ab.value;
     unit.speedRemaining = unit.turnSpeed = speed;
