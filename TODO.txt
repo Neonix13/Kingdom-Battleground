@@ -12,9 +12,23 @@
 
 Nouveau:
 - IA plus fine (à préciser : ce qui gêne dans son jeu)
+- duel de généraux jouable (docs/refonte-tour.md)
+- bonus propres à chaque unité à revoir (docs/refonte-tour.md)
+- équilibre des généraux à revoir après la refonte (parties entre IA : Mou Bu gagne 73 % de ses parties, Ou Ki 51 %, Ri Boku 25 % ; un duel dans 55 % des parties)
+- tutoriel : encore sur l'ancien mode Tour par tour
+- après un redémarrage du serveur, l'IA d'une partie en cours ne joue plus
 
 
 -------
+
+FAIT (30/12/2026)
+- refonte du tour et de l'attaque (docs/refonte-tour.md) : après la planification secrète, les unités jouent une par une dans l'ordre d'initiative (Stratégie − distance au général + dé) ; 13 cas particuliers, unités engagées au corps à corps, percée et élan de la Charge, fuite et ralliement
+- 7e posture : Riposte ; changer de posture coûte 10 de moral (Repos gratuit) et plus de vitesse
+- défense automatique, une par tour ; « Encaisser » supprimé
+- généraux à cinq stats, duel automatique à mort
+- « Hommes » pour les troupes, « Vitalité » pour les généraux
+- relecture : traits d'initiative, unité active mise en avant, combats animés tant que les unités sont engagées
+- mode Tour par tour retiré du salon et du solo
 
 FAIT (15/12/2026)
 - points de commandement supprimés : le général peut donner un ordre à toutes ses troupes chaque tour (réglage retiré du salon, compteur « Ordres » sans limite)

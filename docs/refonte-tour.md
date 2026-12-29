@@ -2,6 +2,24 @@
 
 Document construit au fil des indications de l'auteur du jeu. Il remplace, pour cette refonte, tout ce qui est décrit dans `regles.md`, `postures-et-combat.md` et `mode-simultane.md`.
 
+## État (30/12/2026)
+
+Règles en place dans le jeu, sauf la **phase de duel jouable** (le duel est automatique, à mort) et la révision des **bonus propres aux unités**. Ce que fait le code : [mode-simultane.md](mode-simultane.md) et [postures-et-combat.md](postures-et-combat.md).
+
+Décidé avec l'auteur : la Riposte a les chiffres et les angles de Combat ; un général mort élimine son joueur, et ses troupes fuient avec leur dé seul ; le mode Tour par tour n'est plus proposé.
+
+Interprétations retenues là où le texte ne tranche pas :
+
+1. Un tireur ne tire que sur ordre (plus de tir de réaction).
+2. Plus d'ordre « Charge » : on charge en attaquant en posture Charge ; l'élan ne vaut qu'en Charge.
+3. Un général se comporte comme une unité en Combat dans les cas 1, 3 et 5.
+4. Les 10 et 20 de moral se paient toujours, même si le moral passe sous 0.
+5. Quitter plusieurs ennemis à la fois coûte 20 de moral une seule fois.
+6. Une unité en fuite ne sort plus de la carte.
+7. Percée sans case libre derrière l'ennemi : pas de test, l'unité s'arrête devant.
+8. Un défenseur se tourne à son tour d'initiative, vers son dernier attaquant s'il n'a ni attaque ni orientation prévue.
+9. Chaque joueur ne voit que l'initiative de ses unités.
+
 ## Vocabulaire
 
 - Pour les troupes, la stat « Vitalité » s'appelle désormais **Hommes**, partout dans le jeu.
@@ -243,4 +261,3 @@ Un général n'a que cinq stats : Vitalité, Armure, Force, Stratégie et Charis
 
 - **Bonus propres aux unités** (lanciers, phalange, etc.) : à revoir pour toutes les unités, plus tard.
 - **Phase de duel** : liste des actions possibles, comment elles se battent entre elles, et comment chaque stat intervient.
-- **Mort d'un général** : que devient son armée ? Aujourd'hui, toutes ses troupes fuient et le joueur est éliminé, alors que l'initiative prévoit qu'elles continuent à jouer avec leur dé seul.

@@ -21,7 +21,8 @@ Mot de passe admin local : `config.local.json` → `{ "adminPassword": "…" }` 
 | `lambda/` | Même jeu en production sur AWS (API Gateway WebSocket + DynamoDB). Adaptateur fin : toute la logique est partagée avec le serveur local. |
 | `game/protocol.js` | **Le cœur réseau**, commun local/AWS : reçoit les actions des joueurs, les valide (`validate.js`), applique les règles, renvoie à chacun **sa** vue (brouillard : `views.js`), gère reconnexions, absents, minuteurs. |
 | `game/GameRoom.js` | État d'une partie et règles de combat/déplacement. |
-| `game/turns/` | Déroulé des tours : `sequential.js` (classique, initiative) et `simultaneous.js` (planification secrète puis résolution en ticks, `game/rules/resolve.js`). |
+| `game/turns/` | Déroulé des tours : `simultaneous.js` (planification secrète, seul mode proposé) et `sequential.js` (ancien mode, gardé pour le tutoriel). |
+| `game/rules/` | Résolution d'un tour unité par unité : `resolve.js`, avec `initiative.js`, `engagement.js`, `flight.js`, `pathing.js` et `timeline.js` (voir [mode-simultane.md](mode-simultane.md)). |
 | `game/rules/`, `public/js/rules.js` | Règles partagées serveur/client (coûts de déplacement, pentes, falaises, nuit, vision, capacités). |
 | `game/bots/` | IA (adversaire solo, 3 niveaux) et partie tutoriel. |
 | `game/replay.js` | Enregistrement des replays (format `kb-replay-1`). |
@@ -35,7 +36,7 @@ Mot de passe admin local : `config.local.json` → `{ "adminPassword": "…" }` 
 | Page / script | Rôle |
 |---|---|
 | `index.html` + `js/lobby.js` | Menu, salons, invitations (`/?join=CODE`), spectateurs, choix carte/mode/réglages, armée, solo, tutoriel. |
-| `game.html` + `js/game.js` | Partie (affichée par la vue 3D, `js/map3d/`) ; `js/net.js` = connexion WebSocket/reconnexion ; `js/simultaneous.js` = interface du mode simultané ; `js/tutorial.js` = guide du tutoriel. |
+| `game.html` + `js/game.js` | Partie (affichée par la vue 3D, `js/map3d/`) ; `js/net.js` = connexion WebSocket/reconnexion ; `js/simultaneous.js` = planification et relecture des tours ; `js/tutorial.js` = guide du tutoriel. |
 | `js/map3d/` | **Vue 3D** (seule vue de la partie) : `world.js` construit le monde (terrain, eau, ciel, végétation…), `gameView.js` le relie à la partie via `window.gameBridge` (bloc en fin de `game.js`), `units3d.js` les soldats, `buildings.js` les villages, `overlays.js` brouillard et surbrillances, `gameUI.js` réglages/mode photo/caméra clavier. |
 | `js/audio/` | Son entièrement synthétisé (musique, ambiances, effets) ; `gameAudio.js` le branche sur les événements de la partie. |
 | `map3d.html` | Visionneuse 3D de carte (sans partie). `units-demo.html`, `audio-demo.html` : bancs d'essai. |
