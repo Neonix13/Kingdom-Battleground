@@ -7,6 +7,7 @@ import { createDice3d } from './dice3d.js';
 import { createCameraDirector } from './cameraDirector.js';
 import { createCorpseLayer } from './corpses3d.js';
 import { createKillCam } from './killCam.js';
+import { createInitiativeLines } from './initiativeLines.js';
 
 const PLATE_CSS = `
 #view3d-canvas { position:absolute; inset:0; width:100%; height:100%; display:block; z-index:1; outline:none; touch-action:none; }
@@ -86,6 +87,9 @@ const PLATE_CSS = `
 .u3-plate.general .u3-cloth-edge { box-shadow:inset 0 3px 0 rgba(0,0,0,.35), inset 0 0 0 2px #e8c060, inset 0 0 0 3px #000; }
 .u3-plate.sel .u3-cloth-edge { box-shadow:inset 0 3px 0 rgba(0,0,0,.35), inset 0 0 0 2px #D8352A, inset 0 0 0 3px #000; }
 .u3-plate.sel .u3-ban { filter:drop-shadow(0 0 5px rgba(216,53,42,.9)); }
+.u3-plate.acting { z-index:400000 !important; }
+.u3-plate.acting .u3-cloth-edge { box-shadow:inset 0 3px 0 rgba(0,0,0,.35), inset 0 0 0 3px #fff; }
+.u3-plate.acting .u3-ban { filter:drop-shadow(0 0 7px #fff) drop-shadow(0 0 14px #ffd25a); }
 .u3-plate.moved .u3-cloth { filter:grayscale(.75) brightness(.8); }
 .u3-plate.fleeing .u3-cloth { animation-duration:.9s; }
 .u3-plate.concealed .u3-ban { animation:u3-hidden 3s ease-in-out infinite; }
@@ -337,6 +341,7 @@ export async function mountGameView(bridge, { container }) {
     el.classList.toggle('enemy', !u.isMine && !u.isAlly);
     el.classList.toggle('moved', !!(u.hasMoved && u.isMine));
     el.classList.toggle('fleeing', !!u.isFleeing);
+    el.classList.toggle('acting', u.id === actingId);
     el.classList.toggle('concealed', !!u.concealed);
     return el;
   }
@@ -649,6 +654,34 @@ export async function mountGameView(bridge, { container }) {
     return _v.set(p.x, world.standHeight(p.x, p.z) + 0.7, p.z);
   }
 
+  const initiative = createInitiativeLines({ container: plates.parentElement, world, units: () => shownUnits, anchorOf, colorOf: (id) => bridge.getPlayerColor(id) });
+
+  let actingId = null; // unit playing its turn in the resolution
+  function setActing(id) {
+    actingId = id;
+    for (const [uid, el] of plateEls) el.classList.toggle('acting', uid === id);
+  }
+
+  // Units locked in melee keep fighting until they are free of each other, between the blows of the resolution too
+  const CLASH_S = 2.6;
+  const clashes = new Map(); // 'a|b' -> seconds before their next exchange
+  function clash(dt) {
+    if (!units3d) return;
+    const byId = new Map(shownUnits.map((u) => [u.id, u]));
+    const live = new Set();
+    for (const a of shownUnits) for (const id of a.engagedWith || []) {
+      const b = byId.get(id);
+      if (!b || !(a.id < b.id) || animating.has(a.id) || animating.has(b.id)) continue;
+      const key = `${a.id}|${b.id}`;
+      live.add(key);
+      const left = (clashes.has(key) ? clashes.get(key) : 1.5 + Math.random()) - dt;
+      if (left > 0) { clashes.set(key, left); continue; }
+      clashes.set(key, CLASH_S + Math.random() * 0.8);
+      if (Math.random() < 0.5) units3d.playAttack(a.id, b.id); else units3d.playAttack(b.id, a.id);
+    }
+    for (const key of clashes.keys()) if (!live.has(key)) clashes.delete(key);
+  }
+
   function frame(dt = 0.016) {
     if (!view.active) return;
     if (dirty) { syncNow(); if (rehover) { rehover = false; lastMove = lastMove || lastPointer; } }
@@ -735,6 +768,8 @@ export async function mountGameView(bridge, { container }) {
         }
       }
     }
+    clash(dt);
+    initiative.update();
     ui.update(dt);
     if (!killCam.active) { const sel = bridge.selectedUnit; world.dof.setFocus(sel && sel.q != null ? anchorOf(sel) : null); }
     director.update();
@@ -784,7 +819,7 @@ export async function mountGameView(bridge, { container }) {
   }
   world.frameHooks.push(frame);
 
-  // General duel: close camera, alternating strikes per exchange, damage per round
+  // General duel: close camera, the blows one after the other (faster when there are many), then the winner
   function stageDuel(log) {
     const d = log.duel;
     const a = shownUnits.find((u) => u.id === d.attackerId) || shownUnits.find((u) => u.id === log.attackerId);
@@ -799,18 +834,21 @@ export async function mountGameView(bridge, { container }) {
       world.flyTo(mid.clone().addScaledVector(side, 5.5).add(new THREE.Vector3(0, 3.2, 0)), mid.clone().setY(mid.y + 0.4), 1.0);
     }
     ui.floatText(mid.clone().setY(mid.y + 1.6), 'DUEL', 'kill', 0.3);
+    const pace = KBRules.duelBlowMs((d.rounds || []).length) / 1000;
+    let staged = -Infinity;
     (d.rounds || []).forEach((r, i) => {
-      const t = 1.1 + i * 1.15;
+      const t = 1.1 + i * pace;
+      const swing = t - staged >= 0.8; // the figures cannot swing faster
+      if (swing) staged = t;
       setTimeout(() => {
-        if (r.attacker == null) { ui.floatText(mid.clone().setY(mid.y + 1.1), 'Parade', 'miss'); return; }
         const striker = r.attacker === a.id ? a : b;
         const victim = striker === a ? b : a;
-        if (units3d) { units3d.playAttack(striker.id, victim.id, { ranged: false }); units3d.playHit(victim.id, { delay: 0.35 }); }
-        if (window.gameAudio) window.gameAudio.play('general_duel');
-        ui.floatText(anchorOf(victim).clone(), r.dmg ? `-${r.dmg}` : 'Paré', r.dmg ? '' : 'miss', 0.35);
+        if (units3d && swing) { units3d.playAttack(striker.id, victim.id, { ranged: false }); units3d.playHit(victim.id, { delay: 0.35 }); }
+        if (swing && window.gameAudio) window.gameAudio.play('general_duel');
+        ui.floatText(anchorOf(victim).clone(), `-${r.dmg}`, '', 0.35);
       }, t * 1000);
     });
-    const end = 1.1 + (d.rounds || []).length * 1.15 + 0.4;
+    const end = 1.1 + (d.rounds || []).length * pace + 0.4;
     setTimeout(() => {
       const w = shownUnits.find((u) => u.id === d.winnerId);
       if (w) ui.floatText(anchorOf(w).clone().setY(anchorOf(w).y + 0.4), `${w.name} l'emporte`, 'kill');
@@ -888,6 +926,13 @@ export async function mountGameView(bridge, { container }) {
           const killer = victim === tgt ? att : tgt;
           if (victim) killCam.trigger(anchorOf(victim), killer ? anchorOf(killer) : null, { delay: Math.max(0, impact - 0.25) });
         }
+      } else if (event === 'initiative') initiative.show(data.rolls, data.ms);
+      else if (event === 'unit_active') setActing(data.unitId);
+      else if (event === 'playback_end') { setActing(null); initiative.clear(); }
+      else if (event === 'morale_paid' || event === 'breakthrough') {
+        const u = shownUnits.find((x) => x.id === data.unitId);
+        if (u && event === 'morale_paid') ui.floatText(anchorOf(u).clone(), `-${data.amount} moral`, 'morale');
+        else if (u) ui.floatText(anchorOf(u).clone().setY(anchorOf(u).y + 0.3), data.ok ? 'Percée !' : 'Arrêtée !', data.ok ? 'kill' : 'miss');
       } else if (event === 'motivate_result' && fx && data.success && data.generalId != null) {
         const g = shownUnits.find((x) => x.id === data.generalId);
         if (g) { const p = anchorOf(g); fx.aura(p.x, world.groundHeight(p.x, p.z), p.z); }

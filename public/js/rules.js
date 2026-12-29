@@ -156,7 +156,7 @@
     // Simultaneous mode (game/turns/simultaneous.js, game/rules/resolve.js)
     simultaneous: {
       maxTicks: 40,
-      playback: { tickMs: 350, combatMs: 1300, initiativeMs: 2500, minMs: 1500 },  // estimated playback duration (next planning starts after it)
+      playback: { tickMs: 350, activateMs: 120, combatMs: 1300, duelMs: 9000, initiativeMs: 2500, minMs: 1500 }, // the next planning starts after the playback
     },
   };
 
@@ -513,11 +513,26 @@
     return { settings: out, error: null };
   }
 
+  // Playback of a resolution: length of one tick, of a list of ticks, and pace of the blows of a duel
+  function tickMs(tick) {
+    const P = RULES.simultaneous.playback;
+    const has = (k) => tick.events.some((e) => e.k === k);
+    if (tick.events.length && tick.events.every((e) => e.k === 'activate')) return P.activateMs;
+    const fight = tick.events.find((e) => e.k === 'combat');
+    return P.tickMs + (fight ? (fight.kind === 'duel' ? P.duelMs : P.combatMs) : 0) + (has('initiative') ? P.initiativeMs : 0);
+  }
+  function playbackMs(ticks) {
+    return Math.max(RULES.simultaneous.playback.minMs, ticks.reduce((s, tk) => s + tickMs(tk), 0));
+  }
+  function duelBlowMs(blows) {
+    return Math.min(1150, (RULES.simultaneous.playback.duelMs - 2600) / Math.max(1, blows));
+  }
+
   return {
     RULES, snap, hexKey, edgeKey, DIRS, isMounted,
     movementTable, stepCost, reachable, pathFromPrev, stepOf, stepKey,
     hexDistance, attackRange, combatKind, zoneLoops, hasFullSpeed, bestAttackHex, ability, buildOptions, sabotageOption,
     hoursPerTurn, timeOfDay, dayNumber, isNightHour, formatHour,
-    defaultSettings, mergeSettings,
+    defaultSettings, mergeSettings, tickMs, playbackMs, duelBlowMs,
   };
 });

@@ -2,12 +2,12 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const maps = require('../game/maps');
 const { createHarness } = require('./helpers');
-const { RULES } = require('../public/js/rules.js');
+const { RULES, tickMs, playbackMs } = require('../public/js/rules.js');
 
 // What a player sees of a resolution decides how long its playback lasts and when its planning opens: what happens out
 // of its sight (a hidden combat, enemies still marching) must not lengthen it
 const P = RULES.simultaneous.playback;
-const own = (ticks) => Math.max(P.minMs, P.initiativeMs + ticks.reduce((s, tk) => s + P.tickMs + (tk.events.some((e) => e.k === 'combat') ? P.combatMs : 0), 0));
+const own = (ticks) => playbackMs(ticks);
 
 function registerWideMap() {
   const height = {};
@@ -47,6 +47,7 @@ test('simultané : la lecture et la planification de chacun ne dépendent que de
   assert.ok(rA && rB);
   assert.equal(rA.durationMs, own(rA.ticks), 'A : durée de sa propre chronologie');
   assert.equal(rB.durationMs, own(rB.ticks), 'B : durée de sa propre chronologie');
+  for (const r of [rA, rB]) assert.ok(r.ticks.slice(1).every((tk) => tk.events.length), 'aucun pas vide');
   assert.ok(rA.durationMs < rB.durationMs, 'la marche cachée de B n\'allonge pas la lecture de A');
   const psA = a.last('planning_start'), psB = b.last('planning_start');
   assert.equal(psA.startsAt, h.clock.now() + rA.durationMs);
@@ -55,4 +56,16 @@ test('simultané : la lecture et la planification de chacun ne dépendent que de
   const gsA = a.last('game_state');
   assert.equal(gsA.planning.startsAt, psA.startsAt, 'état de A : son propre début');
   assert.equal(gsA.planning.endsAt, psA.endsAt);
+});
+
+test('durée d\'un pas de la relecture : déplacement, combat, duel, initiative, simple tour d\'une unité', () => {
+  const ms = (...events) => tickMs({ t: 1, events });
+  assert.equal(ms({ k: 'move' }), P.tickMs);
+  assert.equal(ms({ k: 'activate' }, { k: 'move' }), P.tickMs);
+  assert.equal(ms({ k: 'activate' }), P.activateMs);
+  assert.ok(P.activateMs < P.tickMs);
+  assert.equal(ms({ k: 'combat', kind: 'melee' }), P.tickMs + P.combatMs);
+  assert.equal(ms({ k: 'combat', kind: 'duel' }), P.tickMs + P.duelMs);
+  assert.equal(ms({ k: 'initiative', rolls: [] }), P.tickMs + P.initiativeMs);
+  assert.equal(playbackMs([]), P.minMs);
 });

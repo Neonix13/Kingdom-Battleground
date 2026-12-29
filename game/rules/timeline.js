@@ -6,7 +6,6 @@ const rules = require('./index');
 const ALL = '*';
 
 function createTimeline(room) {
-  const { playback: P } = rules.RULES.simultaneous;
   const recipients = [...room.players.map(p => p.id), ALL];
   const views = Object.fromEntries(recipients.map(id => [id, [{ t: 0, events: [] }]]));
   const vision = new Map();   // playerId -> visible hexes, recomputed when its units move or die
@@ -71,8 +70,7 @@ function createTimeline(room) {
       }
       const full = out[ALL];
       delete out[ALL];
-      const has = (tk, k) => tk.events.some(e => e.k === k);
-      const dur = (ticks) => Math.max(P.minMs, ticks.reduce((s, tk) => s + P.tickMs + (has(tk, 'combat') ? P.combatMs : 0) + (has(tk, 'initiative') ? P.initiativeMs : 0), 0));
+      const dur = rules.playbackMs;
       return {
         full, views: out, durationMs: dur(full.ticks),
         viewDurationMs: Object.fromEntries(Object.entries(out).map(([id, v]) => [id, dur(v.ticks)])),

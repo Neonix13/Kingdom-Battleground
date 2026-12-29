@@ -99,7 +99,7 @@ export function attachGameAudio(bridge) {
     switch (event) {
       case 'deployment_state': audio.setMusic('deploy'); break;
       case 'phase_change': if (data.phase === 'battle') { audio.setMusic('battle'); audio.play('gong'); } break;
-      case 'initiative_rolled': audio.play('drum_roll_initiative'); break;
+      case 'initiative': case 'initiative_rolled': audio.play('drum_roll_initiative'); break;
       case 'turn_change': audio.play(data.currentPlayerId === bridge.myId ? 'horn_turn_start' : 'notification', { volume: data.currentPlayerId === bridge.myId ? 1 : 0.6 }); break;
       case 'game_state': setTimeout(() => audio.setIntensity(intensity()), 0); break;
       case 'unit_move_anim': {

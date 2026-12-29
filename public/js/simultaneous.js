@@ -5,7 +5,8 @@
 // view); ws events received meanwhile (new game_state, captures, game over...) are applied once the playback ends.
 // Local events for the 3D / audio layers (window.view3d.onEvent + window.gameEventHooks):
 //   playback_start { turn, ticks }, playback_tick { turn, t, index }, unit_move_anim { unitId, fromQ, fromR, path, playback: true },
-//   combat_result { combatLog, playback: true, kind }, playback_end { turn }
+//   combat_result { combatLog, playback: true, kind }, playback_end { turn },
+//   initiative { rolls, ms }, unit_active { unitId }, breakthrough { unitId, targetId, d20, ok }, morale_paid { unitId, amount }
 (function () {
   const S = KBRules.RULES.simultaneous, T = KBRules.RULES.turn;
   const DEFERRED = new Set(['game_state', 'planning_start', 'objective_captured', 'time_change', 'game_over', 'units_fled', 'turn_auto_ended', 'planning_timeout']);
@@ -569,9 +570,7 @@
   }
 
   // ---------- playback ----------
-  function tickDuration(tk) {
-    return S.playback.tickMs + (tk.events.some(e => e.k === 'combat') ? S.playback.combatMs : 0);
-  }
+  const tickDuration = KBRules.tickMs;
 
   // The hour flows through the resolution, from this turn's hour to the next one (see displayHour in game.js)
   function setHour(h) { if (window.gameBridge && window.gameBridge.setHourOverride) window.gameBridge.setHourOverride(h); }
@@ -603,7 +602,6 @@
     for (const tk of data.ticks) for (const e of tk.events) {
       if ((e.k === 'move' || e.k === 'flee') && e.from && e.to) hexes.push([e.from[0], e.from[1], 1], [e.to[0], e.to[1], 1]);
       else if (e.k === 'combat' && e.log) for (const id of [e.log.attackerId, e.log.targetId]) { const u = id && units.find(x => x.id === id); if (u && u.q != null) hexes.push([u.q, u.r, 3]); }
-      else if (e.k === 'ambush' && e.q != null) hexes.push([e.q, e.r, 3]);
     }
     emitLocal('playback_start', { turn: data.turn, ticks: data.ticks.length, seed: data.seed, hexes });
     // reconnection: jump over the ticks already played
@@ -662,10 +660,26 @@
           if (!u && e.unit) gameState.units.push({ ...e.unit, q: e.at[0], r: e.at[1], isMine: e.unit.playerId === myId });
           else if (u) { u.q = e.at[0]; u.r = e.at[1]; }
           break;
-        case 'vanish': case 'fled':
-          if (e.k === 'fled' && animate && u) notify(`${u.name} a fui le champ de bataille.`, 'info');
+        case 'vanish':
           removeUnit(e.u);
           break;
+        case 'initiative': if (animate) emitLocal('initiative', { rolls: e.rolls, ms: S.playback.initiativeMs }); break;
+        case 'activate': if (animate) emitLocal('unit_active', { unitId: e.u }); break;
+        case 'morale':
+          if (!u) break;
+          u.morale += e.d;
+          if (u.morale < 0) u.isFleeing = true;
+          if (animate) emitLocal('morale_paid', { unitId: u.id, amount: -e.d });
+          break;
+        case 'engage': link(u, anyUnit(e.with), true); break;
+        case 'release': link(u, anyUnit(e.with), false); break;
+        case 'breakthrough': {
+          if (!animate || !u) break;
+          const foe = e.target && anyUnit(e.target);
+          notify(`Percée de ${u.name}${foe ? ` à travers ${foe.name}` : ''} : D20 = ${e.d20}, ${e.ok ? 'réussie !' : 'arrêtée.'}`, e.ok === u.isMine ? 'success' : 'info');
+          emitLocal('breakthrough', { unitId: u.id, targetId: e.target, d20: e.d20, ok: e.ok });
+          break;
+        }
         case 'stance': if (u) u.stance = e.s; break;
         case 'facing': if (u) u.facing = e.f; break;
         case 'ability': {
@@ -675,13 +689,6 @@
         }
         case 'motivate':
           if (animate && u) notify(e.success ? `${u.name} motive ses troupes (${e.count} unité(s)).${e.rallied ? ` ${e.rallied} unité(s) sans général rallient son armée.` : ''}` : `${u.name} ne parvient pas à motiver ses troupes.`, e.success ? 'success' : 'info');
-          break;
-        case 'ambush':
-          if (animate) {
-            const mine = e.byPlayerId === myId;
-            notify(mine ? 'Embuscade ! Une de vos unités cachées a surpris l\'ennemi.' : 'Embuscade ! Votre unité est tombée sur un ennemi caché.', mine ? 'success' : 'error');
-            emitLocal('ambush', { unitId: e.u, playerId: e.playerId, byUnitId: e.by, byPlayerId: e.byPlayerId, q: e.q, r: e.r, playback: true });
-          }
           break;
         case 'combat': applyCombat(e, animate); break;
         case 'map_edit': if (animate) notifyMapEdit(e); break;
@@ -695,18 +702,32 @@
     render();
   }
 
+  // Two units locked in melee, or free of each other (their fight goes on in the 3D view as long as they are locked)
+  function link(a, b, on) {
+    if (!a || !b) return;
+    for (const [x, y] of [[a, b], [b, a]]) {
+      const rest = (x.engagedWith || []).filter(id => id !== y.id);
+      x.engagedWith = on ? [...rest, y.id] : rest;
+    }
+  }
+
   function applyCombat(e, animate) {
     const log = e.log;
     const att = log.attackerId ? anyUnit(log.attackerId) : null;
     const tgt = log.targetId ? anyUnit(log.targetId) : null;
-    if (tgt) {
-      if (log.targetVitalityLeft != null) tgt.vitality = log.targetVitalityLeft;
-      if (log.targetMoraleLeft != null) { tgt.morale = log.targetMoraleLeft; if (tgt.morale < 0 && !tgt.isGeneral) tgt.isFleeing = true; }
-    }
-    if (att && log.attackerVitalityLeft != null) att.vitality = log.attackerVitalityLeft;
+    const duel = e.kind === 'duel';
+    const settle = () => {
+      if (tgt) {
+        if (log.targetVitalityLeft != null) tgt.vitality = log.targetVitalityLeft;
+        if (log.targetMoraleLeft != null) { tgt.morale = log.targetMoraleLeft; if (tgt.morale < 0 && !tgt.isGeneral) tgt.isFleeing = true; }
+      }
+      if (att && log.attackerVitalityLeft != null) att.vitality = log.attackerVitalityLeft;
+    };
+    if (!duel || !animate) settle(); // a duel is staged blow by blow: its outcome shows at the end
     if (animate) {
-      if (e.charge === 'bonus') notify(`Charge de ${log.attackerName} !`, 'info');
-      else if (e.charge === 'stopped') notify(`La charge de ${log.attackerName} se brise sur les lances !`, 'info');
+      const power = log.breakdown && log.breakdown.extraPower;
+      if (e.kind === 'charge' && power) notify(`Charge de ${log.attackerName || 'l\'ennemi'} : +${power} puissance !`, 'info');
+      else if (e.kind === 'riposte') notify(`Riposte de ${log.attackerName || 'l\'ennemi'} !`, 'info');
       showCombatResult(log);
       addCombatLog(log);
       addCombatHistory(log, st.playback ? st.playback.data.turn : gameState.turn);
@@ -719,7 +740,7 @@
     if (!dead.length) return;
     if (!animate) { dead.forEach(removeUnit); return; }
     const pb = st.playback;
-    const t = setTimeout(() => { dead.forEach(removeUnit); render(); }, Math.min(S.playback.combatMs, 1000));
+    const t = setTimeout(() => { settle(); dead.forEach(removeUnit); render(); }, duel ? S.playback.duelMs - 900 : Math.min(S.playback.combatMs, 1000));
     if (pb) pb.killTimers.push({ t, dead });
   }
 

@@ -196,7 +196,7 @@ export function createCombatSplash({ bridge, portrait, kanji, isActive }) {
     const cm = closeMode();
     const manual = !playback && (cm === 'manual' || (cm === 'mine' && isMine(log)));
     const rounds = log.duel ? (log.duel.rounds || []).length : 0;
-    const delay = playback ? 0 : log.duel ? 1100 + rounds * 1150 + 300 : log.ranged ? 1000 : 650;
+    const delay = log.duel ? 1100 + rounds * KBRules.duelBlowMs(rounds) + 300 : playback ? 0 : log.ranged ? 1000 : 650;
     const dur = playback ? 2200 : m === 'small' ? 4500 : log.duel ? Math.min(6000, 3000 + rounds * 500) : (log.targetKilled || log.attackerKilled ? 4200 : 3400);
     clearTimeout(showTimer);
     clearTimeout(hideTimer);
