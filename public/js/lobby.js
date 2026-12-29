@@ -8,7 +8,6 @@ let armyQuantities = {};
 let budget = 5000;
 let lastLobby = null;
 let mapsList = [];
-let modesList = [];
 let armySubmitted = false;
 
 const PLAYER_COLORS = [
@@ -38,17 +37,17 @@ const GENERAL_IMAGE1_MAP = {
 };
 
 const GENERALS_DATA = [
-  { id:'ou_ki', name:'Ou Ki', kingdom:'QIN', force:15, strategy:16, charisma:18, vitality:240, armor:4, activeAbility:{name:'Sourire du Monstre',description:"Augmente la puissance de l'armée de 2 pendant 2 tours. Si l'armée ennemie est en infériorité numérique, réduit le moral de chaque unité adverse de 1.",cooldown:3}, passiveAbility:{name:'Oiseau Colossale',description:"Les généraux ennemis ont -3 en Force, Stratégie et Charisme. Les unités de l'armée d'Ou Ki ont +1 d'intimidation."}, citation:"«Ne l'as-tu pas encore compris ? La guerre, c'est amusant !»" },
-  { id:'mou_bu', name:'Mou Bu', kingdom:'QIN', force:18, strategy:12, charisma:15, vitality:320, armor:6, activeAbility:{name:'Poing du Titan',description:"Réduit l'armure d'une armée ennemie de 1 pendant 2 tours. Les unités ciblées éliminées octroient +1 de puissance à l'unité jusqu'à la fin de la journée.",cooldown:3}, passiveAbility:{name:'Force Inégalée',description:"Augmente la puissance des unités de l'armée de Mou Bu de 1."}, citation:"«Ce n'est pas la stratégie qui gagne les guerres… c'est la force !»" },
-  { id:'ou_sen', name:'Ou Sen', kingdom:'QIN', force:13, strategy:17, charisma:14, vitality:220, armor:5, activeAbility:{name:"L'Architecte de la Guerre",description:"Réduit l'attaque et la vitesse d'une armée ennemie de 2 pendant 3 tours, et augmente la portée des unités à distance de l'armée de 200m pendant 2 tours.",cooldown:4}, passiveAbility:{name:'Forteresse Imprenable',description:"Les unités de l'armée d'Ou Sen gagnent 2 d'armure et subissent 1 d'intimidation en moins en position défensive."}, citation:"«La guerre n'est pas un duel de force… mais un jeu d'esprit où le perdant ne se relève jamais.»" },
-  { id:'kan_ki', name:'Kan Ki', kingdom:'QIN', force:14, strategy:16, charisma:16, vitality:220, armor:3, activeAbility:{name:'Tactiques Infernales',description:"Choisit 3 unités qui peuvent se déployer n'importe où sur le champ de bataille. Ces unités gagnent 2 de puissance et 1 d'intimidation pour la journée et ne subissent pas de malus d'éloignement.",cooldown:5}, passiveAbility:{name:'Terreur Psychologique',description:"Augmente l'intimidation des unités de 1 par embuscade réussie jusqu'à la fin de la bataille."}, citation:"«La guerre n'a jamais eu de règles. Ce sont juste les idiots qui s'en inventent.»" },
-  { id:'ri_boku', name:'Ri Boku', kingdom:'ZHAO', force:11, strategy:18, charisma:15, vitality:180, armor:2, activeAbility:{name:'Vision du Sage',description:"Révèle l'emplacement d'une unité ennemie en embuscade.",cooldown:2}, passiveAbility:{name:'Maître de la Guerre Totale',description:"Lors d'un conflit, si une unité de l'armée est en avantage, elle reçoit un bonus de 1 en attaque ou en défense."}, citation:"«Gagner une guerre sans combattre est la plus grande des victoires.»" },
-  { id:'kei_sha', name:'Kei Sha', kingdom:'ZHAO', force:13, strategy:16, charisma:13, vitality:240, armor:4, activeAbility:{name:'Piège Mortel',description:"Toute l'armée de Kei Sha recule instantanément de 2 cases et obtient un bonus de 1 de défense pendant les 2 prochains tours.",cooldown:4}, passiveAbility:{name:'Danse de la Guerre',description:"Chaque fois qu'une unité de l'armée de Kei Sha défend, l'unité adverse qui attaque perd 1 de vitalité en ignorant l'armure."}, citation:"«La guerre est un art, et seuls les plus fins stratèges en maîtrisent toutes les nuances.»" },
-  { id:'shi_ba_shou', name:'Shi Ba Shou', kingdom:'ZHAO', force:17, strategy:15, charisma:18, vitality:240, armor:4, activeAbility:{name:'Forteresse Inviolable',description:"Les unités de l'armée en position de défense gagnent 5 d'armure pendant 2 tours et annule la charge d'une unité.",cooldown:4}, passiveAbility:{name:'Loyauté Absolue',description:"Lorsqu'une unité alliée est détruite, les unités alliées dans un rayon de 400m regagnent 1 de vitalité."}, citation:"«Tant que Zhao aura besoin de moi, je resterai son bouclier.»" },
-  { id:'ren_pa', name:'Ren Pa', kingdom:'ZHAO/WEI', force:17, strategy:16, charisma:17, vitality:310, armor:5, activeAbility:{name:'Furie Martial',description:"Si une unité ennemie possède 12 de vitalité ou moins et se trouve au corps à corps avec Ren Pa, détruit cette unité peu importe son type.",cooldown:3}, passiveAbility:{name:'Volonté Indomptable',description:"La troupe de Ren Pa continue de se battre pendant 1 tour après avoir été démoralisée."}, citation:"«Un vrai guerrier ne fuit jamais la bataille. Seuls les faibles se cachent derrière les mots.»" },
-  { id:'go_kei', name:'Go Kei', kingdom:'WEI', force:14, strategy:17, charisma:15, vitality:240, armor:4, activeAbility:{name:'Rempart Inébranlable',description:"Les unités de l'armée de Go Kei obtiennent 3 de défense et 2 de puissance supplémentaires en position de défense pendant 2 tours.",cooldown:3}, passiveAbility:{name:'Gardien de Wei',description:"Lorsqu'une unité de l'armée de Go Kei tue une unité ennemie en position de défense, l'unité gagne 1 de puissance et 1 de défense jusqu'à la fin de la bataille."}, citation:"«Un général qui se précipite vers la bataille a déjà perdu. Celui qui attend son heure triomphe sans effort.»" },
-  { id:'go_hou_mei', name:'Go Hou Mei', kingdom:'WEI', force:10, strategy:18, charisma:15, vitality:160, armor:2, activeAbility:{name:'Esprit Tactique Inégalé',description:"À la fin d'un tour, Go Hou Mei peut rejouer un de ses officiers ainsi que la troupe sous son commandement, mais ne peut pas attaquer.",cooldown:3}, passiveAbility:{name:'Génie Militaire',description:"Si Go Hou Mei réussit le test de Stratégie et commence le tour, ses unités ont +1 d'attaque et de défense."}, citation:"«La guerre est un jeu d'échecs où chaque mouvement détermine le vainqueur avant même que l'ennemi ne s'en rende compte.»" },
-  { id:'gai_mou', name:'Gai Mou', kingdom:'WEI', force:18, strategy:12, charisma:15, vitality:360, armor:4, activeAbility:{name:'Rugissement du Lion',description:"Toutes les troupes ennemies (à l'exception des officiers) perdent 1 d'intimidation dans un rayon de 1000m autour de Gai Mou.",cooldown:3}, passiveAbility:{name:'Fierté Inflexible',description:"Lors d'un combat impliquant une unité de l'armée de Gai Mou, si l'unité adverse est en supériorité numérique (plus de vitalité), l'unité alliée obtient un bonus de 1 de puissance."}, citation:"«Que ce soit dix, cent ou mille ennemis… je les écraserai tous de mes propres mains !»" },
+  { id:'ou_ki', name:'Ou Ki', kingdom:'QIN', force:13, strategy:13, charisma:14, vitality:550, armor:13, activeAbility:{name:'Sourire du Monstre',description:"Augmente la puissance de l'armée de 2 pendant 2 tours. Si l'armée ennemie est en infériorité numérique, réduit le moral de chaque unité adverse de 1.",cooldown:3}, passiveAbility:{name:'Oiseau Colossale',description:"Les généraux ennemis ont -3 en Force, Stratégie et Charisme. Les unités de l'armée d'Ou Ki ont +1 d'intimidation."}, citation:"«Ne l'as-tu pas encore compris ? La guerre, c'est amusant !»" },
+  { id:'mou_bu', name:'Mou Bu', kingdom:'QIN', force:15, strategy:11, charisma:14, vitality:670, armor:14, activeAbility:{name:'Poing du Titan',description:"Réduit l'armure d'une armée ennemie de 1 pendant 2 tours. Les unités ciblées éliminées octroient +1 de puissance à l'unité jusqu'à la fin de la journée.",cooldown:3}, passiveAbility:{name:'Force Inégalée',description:"Augmente la puissance des unités de l'armée de Mou Bu de 1."}, citation:"«Ce n'est pas la stratégie qui gagne les guerres… c'est la force !»" },
+  { id:'ou_sen', name:'Ou Sen', kingdom:'QIN', force:12, strategy:15, charisma:13, vitality:550, armor:12, activeAbility:{name:"L'Architecte de la Guerre",description:"Réduit l'attaque et la vitesse d'une armée ennemie de 2 pendant 3 tours, et augmente la portée des unités à distance de l'armée de 200m pendant 2 tours.",cooldown:4}, passiveAbility:{name:'Forteresse Imprenable',description:"Les unités de l'armée d'Ou Sen gagnent 2 d'armure et subissent 1 d'intimidation en moins en position défensive."}, citation:"«La guerre n'est pas un duel de force… mais un jeu d'esprit où le perdant ne se relève jamais.»" },
+  { id:'kan_ki', name:'Kan Ki', kingdom:'QIN', force:11, strategy:15, charisma:14, vitality:440, armor:11, activeAbility:{name:'Tactiques Infernales',description:"Choisit 3 unités qui peuvent se déployer n'importe où sur le champ de bataille. Ces unités gagnent 2 de puissance et 1 d'intimidation pour la journée et ne subissent pas de malus d'éloignement.",cooldown:5}, passiveAbility:{name:'Terreur Psychologique',description:"Augmente l'intimidation des unités de 1 par embuscade réussie jusqu'à la fin de la bataille."}, citation:"«La guerre n'a jamais eu de règles. Ce sont juste les idiots qui s'en inventent.»" },
+  { id:'ri_boku', name:'Ri Boku', kingdom:'ZHAO', force:12, strategy:16, charisma:12, vitality:440, armor:11, activeAbility:{name:'Vision du Sage',description:"Révèle l'emplacement d'une unité ennemie en embuscade.",cooldown:2}, passiveAbility:{name:'Maître de la Guerre Totale',description:"Lors d'un conflit, si une unité de l'armée est en avantage, elle reçoit un bonus de 1 en attaque ou en défense."}, citation:"«Gagner une guerre sans combattre est la plus grande des victoires.»" },
+  { id:'kei_sha', name:'Kei Sha', kingdom:'ZHAO', force:12, strategy:15, charisma:13, vitality:440, armor:12, activeAbility:{name:'Piège Mortel',description:"Toute l'armée de Kei Sha recule instantanément de 2 cases et obtient un bonus de 1 de défense pendant les 2 prochains tours.",cooldown:4}, passiveAbility:{name:'Danse de la Guerre',description:"Chaque fois qu'une unité de l'armée de Kei Sha défend, l'unité adverse qui attaque perd 1 de vitalité en ignorant l'armure."}, citation:"«La guerre est un art, et seuls les plus fins stratèges en maîtrisent toutes les nuances.»" },
+  { id:'shi_ba_shou', name:'Shi Ba Shou', kingdom:'ZHAO', force:14, strategy:13, charisma:13, vitality:670, armor:15, activeAbility:{name:'Forteresse Inviolable',description:"Les unités de l'armée en position de défense gagnent 5 d'armure pendant 2 tours et annule la charge d'une unité.",cooldown:4}, passiveAbility:{name:'Loyauté Absolue',description:"Lorsqu'une unité alliée est détruite, les unités alliées dans un rayon de 400m regagnent 1 de vitalité."}, citation:"«Tant que Zhao aura besoin de moi, je resterai son bouclier.»" },
+  { id:'ren_pa', name:'Ren Pa', kingdom:'ZHAO/WEI', force:14, strategy:12, charisma:14, vitality:620, armor:13, activeAbility:{name:'Furie Martial',description:"Si une unité ennemie possède 12 de vitalité ou moins et se trouve au corps à corps avec Ren Pa, détruit cette unité peu importe son type.",cooldown:3}, passiveAbility:{name:'Volonté Indomptable',description:"La troupe de Ren Pa continue de se battre pendant 1 tour après avoir été démoralisée."}, citation:"«Un vrai guerrier ne fuit jamais la bataille. Seuls les faibles se cachent derrière les mots.»" },
+  { id:'go_kei', name:'Go Kei', kingdom:'WEI', force:11, strategy:15, charisma:14, vitality:290, armor:12, activeAbility:{name:'Rempart Inébranlable',description:"Les unités de l'armée de Go Kei obtiennent 3 de défense et 2 de puissance supplémentaires en position de défense pendant 2 tours.",cooldown:3}, passiveAbility:{name:'Gardien de Wei',description:"Lorsqu'une unité de l'armée de Go Kei tue une unité ennemie en position de défense, l'unité gagne 1 de puissance et 1 de défense jusqu'à la fin de la bataille."}, citation:"«Un général qui se précipite vers la bataille a déjà perdu. Celui qui attend son heure triomphe sans effort.»" },
+  { id:'go_hou_mei', name:'Go Hou Mei', kingdom:'WEI', force:10, strategy:17, charisma:13, vitality:120, armor:10, activeAbility:{name:'Esprit Tactique Inégalé',description:"À la fin d'un tour, Go Hou Mei peut rejouer un de ses officiers ainsi que la troupe sous son commandement, mais ne peut pas attaquer.",cooldown:3}, passiveAbility:{name:'Génie Militaire',description:"Si Go Hou Mei réussit le test de Stratégie et commence le tour, ses unités ont +1 d'attaque et de défense."}, citation:"«La guerre est un jeu d'échecs où chaque mouvement détermine le vainqueur avant même que l'ennemi ne s'en rende compte.»" },
+  { id:'gai_mou', name:'Gai Mou', kingdom:'WEI', force:15, strategy:10, charisma:15, vitality:670, armor:14, activeAbility:{name:'Rugissement du Lion',description:"Toutes les troupes ennemies (à l'exception des officiers) perdent 1 d'intimidation dans un rayon de 1000m autour de Gai Mou.",cooldown:3}, passiveAbility:{name:'Fierté Inflexible',description:"Lors d'un combat impliquant une unité de l'armée de Gai Mou, si l'unité adverse est en supériorité numérique (plus de vitalité), l'unité alliée obtient un bonus de 1 de puissance."}, citation:"«Que ce soit dix, cent ou mille ennemis… je les écraserai tous de mes propres mains !»" },
 ];
 
 const UNIT_IMAGE1_MAP = {
@@ -68,7 +67,7 @@ const UNIT_IMAGE1_MAP = {
 
 const UNITS_DATA = [
   { id:'pietaille',      name:'Piétaille',      category:'Infanterie', cost:400,  vitality:300, morale:150, attack:8,  power:6,  defense:10, armor:5,  intimidation:1,  speed:3, range:1, bonus:"+1 de moral par tour lorsque l'unité se trouve dans la troupe du général." },
-  { id:'soldats',        name:'Soldats',        category:'Infanterie', cost:600,  vitality:200, morale:300, attack:11, power:10, defense:10, armor:8,  intimidation:3,  speed:2, range:1, bonus:"Après un combat si l'unité ennemie est laissée avec 3 de vitalité ou moins, elle est détruite." },
+  { id:'soldats',        name:'Soldats',        category:'Infanterie', cost:600,  vitality:200, morale:300, attack:11, power:10, defense:10, armor:8,  intimidation:3,  speed:2, range:1, bonus:"Si après une attaque du Soldat, une unité ennemie a moins de 10% de ses hommes, elle est exécutée." },
   { id:'phalange',       name:'Phalange',       category:'Infanterie', cost:700,  vitality:200, morale:300, attack:12, power:9,  defense:15, armor:10, intimidation:3,  speed:2, range:1, bonus:"La phalange peut faire un test de défense contre les unités de tireur. Si elle réussit, elle ignore la puissance ennemie." },
   { id:'lancier',        name:'Lancier',        category:'Infanterie', cost:700,  vitality:200, morale:300, attack:10, power:10, defense:12, armor:8,  intimidation:3,  speed:3, range:1, bonus:"+3 attaque et défense contre les unités à cheval et les chars." },
   { id:'espion',         name:'Espion',         category:'Infanterie', cost:600,  vitality:240, morale:240, attack:12, power:8,  defense:10, armor:7,  intimidation:2,  speed:4, range:1, bonus:"Peut détruire une infrastructure pour 2 de vitesse." },
@@ -473,10 +472,6 @@ function setMap(mapId) {
   KBNet.send('set_map', { mapId });
 }
 
-function setMode(mode) {
-  KBNet.send('set_mode', { mode });
-}
-
 const SETTING_KEYS = ['turnsPerHalfDay', 'victoryMode', 'maxTurns', 'victoryPoints', 'turnTimer', 'spectatorVision', 'planningTimer', 'attackerBonus'];
 const VMODE_HINTS = {
   annihilation: 'Tuer le général ennemi. Pas d\'objectifs ni de score ; avec une limite de tours, l\'armée la plus forte gagne.',
@@ -577,20 +572,6 @@ function renderGameSettings(data, host) {
   if (box) box.classList.toggle('readonly', !host);
 }
 
-const MODE_SHORT = { simultaneous: 'Simultané', sequential: 'Tour par tour' };
-const MODE_HINTS = {
-  simultaneous: 'Tous les joueurs donnent leurs ordres en secret, puis ils sont résolus en même temps.',
-  sequential: "Mode particulier : chacun joue à son tour, dans l'ordre d'initiative tiré à chaque manche.",
-};
-
-function renderModeSeg(modes, current, host) {
-  const box = document.getElementById('mode-seg');
-  if (!box) return;
-  box.innerHTML = modes.map(m => `<button type="button" role="radio" data-mode="${escapeHtml(m.id)}" aria-checked="${m.id === current}" title="${escapeHtml(MODE_HINTS[m.id] || '')}"${!host || !m.available ? ' disabled' : ''}>${escapeHtml(MODE_SHORT[m.id] || m.name)}</button>`).join('');
-  const hint = document.getElementById('mode-hint');
-  if (hint) hint.textContent = MODE_HINTS[current] || '';
-}
-
 // Settings panel: steppers, segmented controls (installed once)
 function initSettingsControls() {
   const box = document.getElementById('ld-settings');
@@ -610,8 +591,6 @@ function initSettingsControls() {
       input.dispatchEvent(new Event('change'));
       return;
     }
-    const mode = e.target.closest('#mode-seg button');
-    if (mode && !mode.disabled) { setMode(mode.dataset.mode); return; }
     const vm = e.target.closest('#vmode-seg button');
     if (vm && !vm.disabled) {
       const sel = document.getElementById('set-victoryMode');
@@ -715,7 +694,7 @@ function playSolo() {
   const name = readName('create-name') || savedName() || 'Joueur';
   KBNet.clearSession();
   KBNet.send('create_solo', {
-    mode: document.getElementById('solo-mode')?.value || 'simultaneous',
+    mode: 'simultaneous',
     playerName: name,
     difficulty: document.getElementById('solo-difficulty').value,
     generalId: document.getElementById('solo-general').value || undefined,
@@ -911,8 +890,6 @@ function generalFacts(g) {
   const facts = [];
   if (g.vitality) facts.push(['Vitalité', g.vitality]);
   if (g.armor != null) facts.push(['Armure', g.armor]);
-  if (g.power != null) facts.push(['Puissance', g.power]);
-  if (g.intimidation != null) facts.push(['Intimidation', g.intimidation]);
   return `<div class="ld-facts">${facts.map(([l, v]) => `<div><span>${l}</span><b>${escapeHtml(String(v))}</b></div>`).join('')}</div>`;
 }
 
@@ -985,7 +962,7 @@ function showUnitCardLobby(u) {
     : `<div class="uc-pdf-img-placeholder">${self.KBUnitIcon(u.id)}</div>`;
 
   const stats = [
-    { label: 'Vitalité',      value: u.vitality },
+    { label: 'Hommes',        value: u.vitality },
     { label: 'Morale',        value: u.morale },
     { label: 'Attaque',       value: u.attack },
     { label: 'Défense',       value: u.defense },
@@ -1102,12 +1079,6 @@ function renderSettings(data) {
   const budgetInput = document.getElementById('budget-input');
   if (document.activeElement !== budgetInput) budgetInput.value = data.budget;
   budgetInput.disabled = !host;
-  const modeSel = document.getElementById('mode-select');
-  const modes = modesList.length ? modesList : [{ id: 'simultaneous', name: 'Simultané (ordres secrets)', available: true }];
-  modeSel.innerHTML = modes.map(m => `<option value="${escapeHtml(m.id)}"${m.available ? '' : ' disabled'}>${escapeHtml(m.name)}</option>`).join('');
-  modeSel.value = data.mode || 'simultaneous';
-  modeSel.disabled = !host;
-  renderModeSeg(modes, data.mode || 'simultaneous', host);
   renderGameSettings(data, host);
   const team = document.getElementById('set-teamMode');
   if (team) { team.checked = !!(data.settings && data.settings.teamMode); team.disabled = !host; }
@@ -1174,7 +1145,7 @@ function unitGroupOf(u) {
 
 // Army builder in three columns: full sheet of the last selected unit (left), unit tiles (centre), general + recruited army (right)
 let armySheetId = null;
-const SHEET_STATS = [['vitality', 'Vitalité'], ['morale', 'Moral'], ['attack', 'Attaque'], ['defense', 'Défense'], ['power', 'Puissance'], ['armor', 'Armure'], ['intimidation', 'Intimidation'], ['speed', 'Vitesse']];
+const SHEET_STATS = [['vitality', 'Hommes'], ['morale', 'Moral'], ['attack', 'Attaque'], ['defense', 'Défense'], ['power', 'Puissance'], ['armor', 'Armure'], ['intimidation', 'Intimidation'], ['speed', 'Vitesse']];
 let sheetMax = null;
 
 function unitTileHtml(u, { count = 0, army = false } = {}) {
@@ -1188,7 +1159,7 @@ function unitTileHtml(u, { count = 0, army = false } = {}) {
 }
 
 const SHEET_GROUPS = [
-  { name: 'Endurance', sym: '♥', keys: [['vitality', 'Vitalité'], ['morale', 'Moral']] },
+  { name: 'Endurance', sym: '♥', keys: [['vitality', 'Hommes'], ['morale', 'Moral']] },
   { name: 'Combat', sym: '⚔', keys: [['attack', 'Attaque'], ['defense', 'Défense'], ['power', 'Puissance'], ['armor', 'Armure'], ['intimidation', 'Intimidation']] },
   { name: 'Mouvement', sym: '➶', keys: [['speed', 'Vitesse'], ['range', 'Portée']] },
 ];
@@ -1251,7 +1222,7 @@ function renderArmyGeneral() {
       <button type="button" class="ld-a3-face" onclick="showGeneralSheet('${escapeHtml(g.id)}')" title="Voir la fiche de ${escapeHtml(g.name)}">${img ? `<img src="${img}" alt="">` : ''}</button>
       <div class="ld-a3-gtxt"><div class="ld-gen-kicker">Votre général · ${escapeHtml(kingdomLabel(g))}</div><div class="ld-gen-name">${escapeHtml(g.name)}</div>
         <div class="ld-a3-main">${STAT_SYMBOLS.map(([key, k, label]) => `<span title="${label}"><i>${k}</i><b>${g[key] ?? '—'}</b></span>`).join('')}</div></div>
-      <div class="ld-a3-sub">${[['Vitalité', g.vitality], ['Armure', g.armor], ['Puissance', g.power], ['Intimid.', g.intimidation]].filter(x => x[1] != null).map(([l, v]) => `<span><small>${l}</small><b>${v}</b></span>`).join('')}</div>
+      <div class="ld-a3-sub">${[['Vitalité', g.vitality], ['Armure', g.armor]].filter(x => x[1] != null).map(([l, v]) => `<span><small>${l}</small><b>${v}</b></span>`).join('')}</div>
       <div class="ld-abil">${abilityItems(g).join('')}</div>
     </div>` : ''}
     <div class="ld-a3-army">
@@ -1412,7 +1383,6 @@ function lobbyDispatch(event, data) {
       break;
     case 'maps_list':
       mapsList = data.maps || [];
-      modesList = data.modes || [];
       if (lastLobby) renderSettings(lastLobby);
       break;
     case 'phase_change':

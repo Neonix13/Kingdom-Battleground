@@ -1,15 +1,15 @@
 // Kingdom Battleground — client of the simultaneous mode (loaded after game.js, shares its globals).
-// Planning: select a unit, click a hex (move), an enemy (attack, or charge with the Charge tool), set stance / facing /
+// Planning: select a unit, click a hex (move), an enemy (attack), set stance / facing /
 // motivation / ability in the side panel; orders are kept by the server (set_orders) and shown as arrows.
 // Playback: the `resolution` timeline is replayed tick by tick on gameState.units (unitAnimations drive the 3D
 // view); ws events received meanwhile (new game_state, captures, game over...) are applied once the playback ends.
 // Local events for the 3D / audio layers (window.view3d.onEvent + window.gameEventHooks):
 //   playback_start { turn, ticks }, playback_tick { turn, t, index }, unit_move_anim { unitId, fromQ, fromR, path, playback: true },
-//   combat_result { combatLog, playback: true, kind }, ambush {...}, playback_end { turn }
+//   combat_result { combatLog, playback: true, kind }, playback_end { turn }
 (function () {
-  const S = KBRules.RULES.simultaneous;
+  const S = KBRules.RULES.simultaneous, T = KBRules.RULES.turn;
   const DEFERRED = new Set(['game_state', 'planning_start', 'objective_captured', 'time_change', 'game_over', 'units_fled', 'turn_auto_ended', 'planning_timeout']);
-  const ORDER_LABEL = { move: 'Déplacement', attack: 'Attaque', charge: 'Charge', hold: 'Tenir', motivate: 'Motiver' };
+  const ORDER_LABEL = { move: 'Déplacement', attack: 'Attaque', hold: 'Tenir', motivate: 'Motiver' };
 
   const st = {
     orders: {},          // my orders as stored by the server
@@ -19,12 +19,11 @@
     turn: null,
     endsAt: null,
     startsAt: null,
-    tool: null,          // 'charge' | 'ability' (waiting for a click)
     wps: {},             // unitId -> waypoints chosen for its move order (stance change on a waypoint)
     playback: null,
     tickSent: 0,
     popupTurn: null,
-    step: null,          // { unitId, at }: step of the selected unit's path chosen with Ctrl+click (keys 1-6 set its stance)
+    step: null,          // { unitId, at }: step of the selected unit's path chosen with Ctrl+click (keys 1-7 set its stance)
   };
 
   function isSim() {
@@ -48,9 +47,6 @@
   // ---------- movement preview: same rules as the server (paths checked by cost; only visible enemies block) ----------
   function budgetFor(unit, order = st.orders[unit.id]) {
     let b = unit.speedRemaining || 0;
-    if (order && order.stance && order.stance !== unit.stance) b -= S.stanceCost;
-    if (order && order.facing != null) b -= S.facingCost;
-    if (order && order.stanceSteps) b -= S.stanceCost * order.stanceSteps.filter(s => s.at <= (order.path ? order.path.length : 0)).length;
     if (order && order.unitAbility) { const ab = KBRules.ability(unit, window.gameBridge && window.gameBridge.unitTypes); if (ab) b -= ab.cost; }
     return Math.max(0, KBRules.snap(b));
   }
@@ -97,7 +93,7 @@
     // hexes held by my other units are not destinations, except those they leave this turn
     for (const o of gameState.units) if (o.isMine && o.id !== unit.id && o.q != null) { const oo = st.orders[o.id]; if (!(oo && oo.path && oo.path.length)) movableTiles.delete(nodeKeyOf(o)); }
     for (const w of routeWaypoints(unit)) movableTiles.delete(KBRules.stepKey(w));
-    for (const e of gameState.units) if (!e.isMine && !e.isAlly) attackableTiles.add(`${e.q},${e.r}`);
+    if (!cannotAttack(unit)) for (const e of gameState.units) if (!e.isMine && !e.isAlly) attackableTiles.add(`${e.q},${e.r}`);
     if (unit.range > 1) computeRangeTiles(unit);
     if (unit.isGeneral) computeMotivateTiles(unit);
   }
@@ -110,8 +106,31 @@
 
   function current(unit) { return st.orders[unit.id] || null; }
 
+  // Stance held when the order strikes, and whether it forbids the attack (Riposte, Défense de combat)
+  function finalStance(unit, o) { return stanceBefore(unit, o && o.stanceSteps, Infinity, o); }
+  function cannotAttack(unit, o = current(unit)) { return !unit.isGeneral && T.noAttackStances.includes(finalStance(unit, o)); }
+
+  // Morale the planned order costs: stance changes, and leaving the enemies the unit is locked with
+  const hexDist = (q1, r1, q2, r2) => (Math.abs(q1 - q2) + Math.abs(r1 - r2) + Math.abs(q1 + r1 - q2 - r2)) / 2;
+  function moraleCost(unit, o = current(unit)) {
+    const out = { stance: 0, leave: 0 };
+    if (!o || unit.isGeneral) return out;
+    const n = o.path ? o.path.length : 0;
+    let held = unit.stance;
+    for (const s of [o.stance, ...(o.stanceSteps || []).filter(x => x.at <= n).map(x => x.stance)]) {
+      if (!s || s === held) continue;
+      if (!T.freeStances.includes(s)) out.stance += T.stanceMorale;
+      held = s;
+    }
+    const foes = (unit.engagedWith || []).map(anyUnit).filter(Boolean);
+    const walks = (o.path || []).some(([q, r]) => foes.some(e => hexDist(q, r, e.q, e.r) > 1));
+    const turns = o.type === 'attack' && foes.length > 0 && !unit.engagedWith.includes(o.targetId);
+    if (walks || turns) out.leave = T.disengageMorale;
+    return out;
+  }
+
   // Same check as the server: adjacent steps, finite costs, total within the budget (one step always allowed when fresh)
-  // speed left this turn once the planned order is paid (stance changes, ability, then the path walked this turn)
+  // speed left this turn once the planned order is paid (ability, then the path walked this turn)
   function speedLeft(unit) {
     const order = st.orders[unit.id];
     let b = budgetFor(unit, order);
@@ -152,12 +171,12 @@
     delete o.marchRest;
     if (o.type !== 'move' || ('path' in patch && !patch.march)) delete o.march;
     for (const k of Object.keys(o)) if (o[k] === undefined) delete o[k];
-    const routed = o.type === 'attack' || o.type === 'charge';
+    const routed = o.type === 'attack';
     if (o.stanceAt != null && (!o.stance || !o.path || o.stanceAt > o.path.length)) delete o.stanceAt;
     if (o.type !== 'move' && !routed) delete o.path;
     if (!o.path || !o.path.length || !o.stanceSteps || !o.stanceSteps.length || unit.isGeneral) delete o.stanceSteps;
-    if (o.type !== 'attack' && o.type !== 'charge') delete o.targetId;
-    // a stance or facing change shrinks the budget: drop a path that no longer fits (checked step by step)
+    if (!routed) delete o.targetId;
+    // an ability shrinks the budget: drop a path that no longer fits (checked step by step)
     if ((o.type === 'move' || routed) && o.path && o.path.length && !o.march) {
       if (!pathFits(unit, o.path, budgetFor(unit, o))) {
         if (o.type === 'move') { o.march = true; notify('Chemin trop long avec ce changement : la fin du trajet se fera au tour suivant.', 'info'); }
@@ -169,6 +188,10 @@
         }
       }
     }
+    if (routed && cannotAttack(unit, o)) {
+      notify(`${unit.name} ne peut pas attaquer en ${stanceStyle(finalStance(unit, o)).name} : choisissez une autre posture.`, 'error');
+      return;
+    }
     setOrder(unit.id, o);
   }
 
@@ -177,7 +200,7 @@
     const parts = [ORDER_LABEL[order.type] || order.type];
     if (order.type === 'move' && order.path) parts[0] += ` (${order.path.length} case${order.path.length > 1 ? 's' : ''})`;
     if (order.type === 'move' && order.marchRest && order.marchRest.length) parts[0] += ` · marche : encore ${order.marchRest.length} case${order.marchRest.length > 1 ? 's' : ''} aux tours suivants`;
-    if ((order.type === 'attack' || order.type === 'charge') && order.path && order.path.length && unit && (unit.range || 1) <= 1) parts[0] += ` · par le chemin choisi (${order.path.length} case${order.path.length > 1 ? 's' : ''})`;
+    if (order.type === 'attack' && order.path && order.path.length && unit && (unit.range || 1) <= 1) parts[0] += ` · par le chemin choisi (${order.path.length} case${order.path.length > 1 ? 's' : ''})`;
     if (order.targetId) {
       const t = anyUnit(order.targetId);
       parts[0] += ` → ${t ? t.name : 'cible'}`;
@@ -198,7 +221,6 @@
     if (!unit || !st.step || st.step.unitId !== unit.id) st.step = null;
     selectedUnit = unit && unit.isMine ? unit : null;
     traceFor = selectedUnit ? selectedUnit.id : null;
-    st.tool = null;
     computeTiles(selectedUnit);
     showUnitDetail(selectedUnit || unit || null);
     renderStancePanel(null);
@@ -220,7 +242,7 @@
     if (!canPlan()) { if (unitAt) showUnitDetail(unitAt); return; }
     if (selectedUnit) {
       const sel = myUnit(selectedUnit.id) || selectedUnit;
-      // Ctrl+click on a hex of the ordered path: that step is chosen, keys 1-6 set the stance taken there (again: released)
+      // Ctrl+click on a hex of the ordered path: that step is chosen, keys 1-7 set the stance taken there (again: released)
       if (opts.ctrlKey && !unitAt) {
         const full = fullPath(current(sel));
         const at = full.findIndex(([q, r]) => q === hex.q && r === hex.r) + 1;
@@ -235,12 +257,10 @@
       if (!atNode && routeClick(sel, hex, !!opts.shiftKey || route.tool, { has: (k) => movableTiles.has(k) || marchTargets(sel).has(k) }, () => orderAlongRoute(sel))) return;
       if (foeHere) {
         const unitAt = foeHere;
-        const type = st.tool === 'charge' ? 'charge' : 'attack';
-        if (type === 'charge' && sel.range > 1) { notify('Les tireurs ne chargent pas.', 'info'); return; }
-        const patch = { type, targetId: unitAt.id, path: undefined };
+        const patch = { type: 'attack', targetId: unitAt.id, path: undefined };
         const R = routeWaypoints(sel).length ? simRoute(sel) : null;
         if (R && !R.march && (sel.range || 1) <= 1) patch.path = R.path.slice(1); // melee: follows the route, then closes in
-        else if (type === 'attack' && sel.range > 1) {
+        else if (sel.range > 1) {
           // out of range: the shooter first walks to its firing position (after the route, if any)
           const a = approachTo(sel, unitAt);
           if (a && a.path.length > 1) patch.path = a.path.slice(1);
@@ -248,12 +268,11 @@
         }
         patchOrder(sel, patch);
         resetRoute();
-        st.tool = null;
-        computeTiles(sel);
+            computeTiles(sel);
         return;
       }
       // one of my units that leaves this hex this turn (move order): the selected unit may be sent there
-      const leaving = (u) => { const o = u && st.orders[u.id]; return !!(o && o.path && o.path.length && (o.type === 'move' || o.type === 'attack' || o.type === 'charge')); };
+      const leaving = (u) => { const o = u && st.orders[u.id]; return !!(o && o.path && o.path.length && (o.type === 'move' || o.type === 'attack')); };
       const mineHere = atNode && atNode.isMine ? atNode : (!movableTiles.has(node) ? unitAt : null);
       if (mineHere && mineHere.isMine && !(mineHere.id !== sel.id && leaving(mineHere) && movableTiles.has(node))) {
         if (mineHere.id === sel.id) { window.deferDeselect(() => select(null)); return; } // a double click cancels it
@@ -263,7 +282,7 @@
       if (movableTiles.has(node)) {
         const path = pathTo(sel, node);
         if (path) { st.wps[sel.id] = routeWaypoints(sel).map(w => w.slice()); patchOrder(sel, { type: 'move', path: path.path.slice(1) }); }
-        // Ctrl+click: the move, with its arrival chosen as the step (keys 1-6: stance on arrival)
+        // Ctrl+click: the move, with its arrival chosen as the step (keys 1-7: stance on arrival)
         st.step = path && opts.ctrlKey ? { unitId: sel.id, at: path.path.length - 1 } : null;
         resetRoute();
         computeTiles(sel);
@@ -489,7 +508,7 @@
 
   function planning() {
     if (!isSim()) return null;
-    return { turn: gameState.turn, endsAt: st.endsAt, startsAt: st.startsAt, orderCount: Object.keys(st.orders).length, committed: st.committed, committedIds: st.committedIds.slice(), canPlan: canPlan(), tool: st.tool };
+    return { turn: gameState.turn, endsAt: st.endsAt, startsAt: st.startsAt, orderCount: Object.keys(st.orders).length, committed: st.committed, committedIds: st.committedIds.slice(), canPlan: canPlan() };
   }
 
   // ---------- state sync ----------
@@ -576,7 +595,6 @@
     const restore = gameState;
     gameState = { ...gameState, units };
     selectedUnit = null; clearTiles(); showUnitDetail(null);
-    st.tool = null;
     st.playback = { data, restore, deferred: [], index: 0, timer: null, killTimers: [] };
     document.getElementById('top-current-player').textContent = `Résolution du tour ${data.turn}`;
     renderBar();
@@ -856,6 +874,7 @@
       patchOrder(u, { stanceAt: n > 0 ? n : undefined });
     },
     stanceSteps: (unit) => KBSimStanceSteps(unit),
+    moraleCost: (unit) => { const u = unit && myUnit(unit.id); return u ? moraleCost(u) : { stance: 0, leave: 0 }; },
     // 'clear' (cancel the order), 'hold', 'motivate', 'ability' on the selected unit
     orderAction(a) {
       const u = selectedUnit && myUnit(selectedUnit.id);

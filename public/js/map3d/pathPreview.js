@@ -397,7 +397,7 @@ export function createOrdersLayer(world, { opacity = 0.85, tint = false } = {}) 
         }
         void curve; void len;
       }
-      if (o.target && o.target.q != null && (o.type === 'attack' || o.type === 'charge')) {
+      if (o.target && o.target.q != null && o.type === 'attack') {
         const from = o.path && o.path.length ? o.path[o.path.length - 1] : null;
         const src = from ? hexToWorld(from[0], from[1]) : null;
         const tgt = hexToWorld(o.target.q, o.target.r);

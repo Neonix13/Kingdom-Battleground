@@ -196,3 +196,15 @@ test('tir d\'archer sur une phalange : pas de choix (la phalange ne peut pas enc
   assert.equal(asked, false);
   assert.equal(first.last('combat_result').combatLog.defenseChoice, 'rien');
 });
+
+test('salon : seul le mode simultané est proposé', async () => {
+  const h = createHarness();
+  const a = h.client('a');
+  await a.send('list_maps');
+  assert.deepEqual(a.last('maps_list').modes.map(m => m.id), ['simultaneous']);
+  await a.send('create_room', { playerName: 'Alice', mode: 'sequential' });
+  assert.equal(a.last('room_update').mode, 'simultaneous');
+  await a.send('set_mode', { mode: 'sequential' });
+  assert.equal(a.last('error').code, 'invalid_mode');
+  assert.equal(a.last('room_update').mode, 'simultaneous');
+});

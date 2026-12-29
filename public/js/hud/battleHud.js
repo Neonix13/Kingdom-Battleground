@@ -39,7 +39,7 @@ const KEY_HELP = [
     ['F', 'Attaquer'],
     ['C', 'Capacité'],
     ['O', 'Orienter'],
-    ['1 à 6', 'Postures (à nouveau : retirer)'],
+    ['1 à 7', 'Postures (à nouveau : retirer)'],
     ['V', 'Motiver (général)'],
     ['T', 'Mode tracé (planification)'],
   ]],
@@ -415,8 +415,8 @@ export function mountBattleHud(bridge, view) {
     // three pairs: to hit / to avoid, damage / protection, morale dealt / morale kept (courage: stance and terrain only);
     // with the modifiers of the unit's own kind (melee or shots)
     const stats = u.isGeneral
-      // general: his own qualities (with their pictogram) on the first row, his troop's combat values below
-      ? [[{ label: 'FORCE', v: u.force, d: 0, ic: 'force' }, { label: 'STRATÉGIE', v: u.strategy, d: 0, ic: 'strategy' }, { label: 'CHARISME', v: u.charisma, d: 0, ic: 'charisma' }], [{ label: 'PUISSANCE', v: u.power, d: 0 }, { label: 'ARMURE', v: u.armor, d: 0 }, { label: 'INTIMIDATION', v: u.intimidation, d: 0 }]]
+      // general: his own qualities (with their pictogram) on the first row, his armour below
+      ? [[{ label: 'FORCE', v: u.force, d: 0, ic: 'force' }, { label: 'STRATÉGIE', v: u.strategy, d: 0, ic: 'strategy' }, { label: 'CHARISME', v: u.charisma, d: 0, ic: 'charisma' }], [{ label: 'ARMURE', v: u.armor, d: 0 }]]
       : [[stat('ATTAQUE', u.attack, `attack_${kind}`), stat('DÉFENSE', u.defense, `defense_${kind}`)],
         [stat('PUISSANCE', u.power, `puissance_${kind}`), stat('ARMURE', u.armor, 'armure')],
         [stat('INTIMIDATION', u.intimidation ?? 0, `intimidation_${kind}`), stat('COURAGE', 0, `courage_${kind}`)]];
@@ -504,7 +504,7 @@ export function mountBattleHud(bridge, view) {
     if (!u.isGeneral && u.q != null) meta.push(chip(`⛰\uFE0E ${esc(String(terrainName).toUpperCase())}`, 'info', 'Terrain de la case'));
     if (u.range > 1) meta.push(chip(`◎ PORTÉE ${u.range}`, 'info', 'Portée de tir (cases)'));
     if (u.isFleeing) meta.push(chip('EN FUITE', 'bad'));
-    if (u.stunned) meta.push(chip('SONNÉ', 'bad'));
+    if (u.isMine && !deploying && sim && (u.engagedWith || []).length) meta.push(chip('AU CONTACT', 'info', `Bloquée au corps à corps : ${KBRules.RULES.turn.engagedSpeed} de vitesse en moins. Quitter le contact coûte ${KBRules.RULES.turn.disengageMorale} de moral.`));
     if (u.isMine && u.concealed) meta.push(chip('CACHÉE', 'good'));
     if (u.isMine && !deploying && !sim && u.hasMoved) meta.push(chip('DÉPLACÉ', 'done'));
     if (u.isMine && !deploying && !sim && u.hasAttacked) meta.push(chip('A ATTAQUÉ', 'done'));
@@ -515,11 +515,13 @@ export function mountBattleHud(bridge, view) {
     const canAct = u.isMine && !deploying && !u.isGeneral && !u.isFleeing && u.q != null
       && (sim ? !!(bridge.planning && bridge.planning.canPlan) : st?.currentPlayerId === bridge.myId);
     const stCost = bridge.orientCosts ? bridge.orientCosts().stance : 1;
+    const turnRules = KBRules.RULES.turn;
+    const stPrice = (s) => (!sim ? `−${stCost} vitesse` : turnRules.freeStances.includes(s) ? 'gratuit' : `−${turnRules.stanceMorale} moral`);
     const stanceShown = canAct;
     const sty = (s) => (window.stanceStyle ? window.stanceStyle(s) : { k: '', svg: '', c: '#000', name: names[s] || s, short: names[s] || s });
     // hover card of a value: what it does, its base, then the stance's and the terrain's modifiers
     const STAT_HELP = { ATTAQUE: 'Chances de toucher', 'DÉFENSE': 'Chances d\'esquiver les coups', PUISSANCE: 'Dégâts de chaque coup porté', ARMURE: 'Réduit les dégâts reçus',
-      INTIMIDATION: 'Moral retiré à la cible à chaque coup', COURAGE: 'Réduit le moral perdu sous les coups', FORCE: 'Puissance du général en duel', 'STRATÉGIE': 'Portée de vision (cases)', CHARISME: 'Rayon et réussite de la motivation' };
+      INTIMIDATION: 'Moral retiré à la cible à chaque coup', COURAGE: 'Réduit le moral perdu sous les coups', FORCE: 'Dégâts de ses coups', 'STRATÉGIE': 'Portée de vision (cases) et initiative de ses unités', CHARISME: 'Moral retiré par ses coups ; rayon et réussite de la motivation' };
     const sgnv = (x) => `<b class="${x > 0 ? 'up' : x < 0 ? 'down' : ''}">${x > 0 ? '+' : x < 0 ? '−' : '±'}${Math.abs(x)}</b>`;
     const stS = !u.isGeneral && u.stance ? sty(u.stance) : null;
     const statTip = (s) => {
@@ -536,15 +538,16 @@ export function mountBattleHud(bridge, view) {
     };
     const step = sim && canAct && window.KBSim && KBSim.stepInfo ? KBSim.stepInfo(u) : null;
     const stanceBtns = (step ? `<span class="sb-step" title="Ctrl+clic sur la case ou Échap pour revenir à la posture de départ">${step.at === step.total ? "À L'ARRIVÉE" : `ÉTAPE ${step.at} / ${step.total}`} · POSTURE ICI</span>` : '') + list.map((s, i) => {
+      if (s === 'riposte' && !sim) return '';
       const ss = sty(s);
       if (step) {
         const on = step.here === s;
         const off = !on && s === step.before;
-        return `<button class="sb-key${on ? ' on' : ''}" data-stance="${i}" ${off ? 'disabled' : ''} data-hint="${on ? ' — prévue ici, cliquer pour la retirer' : off ? ' — déjà la posture à cette étape' : ` — à cette étape, −${stCost} vitesse`}" aria-label="${esc(ss.name)}"><kbd>${i + 1}</kbd><i class="st-chip" style="background:${esc(ss.c)}">${ss.svg || ''}</i></button>`;
+        return `<button class="sb-key${on ? ' on' : ''}" data-stance="${i}" ${off ? 'disabled' : ''} data-hint="${on ? ' — prévue ici, cliquer pour la retirer' : off ? ' — déjà la posture à cette étape' : ` — à cette étape, ${stPrice(s)}`}" aria-label="${esc(ss.name)}"><kbd>${i + 1}</kbd><i class="st-chip" style="background:${esc(ss.c)}">${ss.svg || ''}</i></button>`;
       }
       const on = curStance === s;
       const off = !sim && !on && (u.speedRemaining || 0) < stCost;
-      return `<button class="sb-key${on ? ' on' : ''}" data-stance="${i}" ${off ? 'disabled' : ''} data-hint="${on ? ' — actuelle' : ` — −${stCost} vitesse${sim ? ', au début de la résolution' : ''}`}" aria-label="${esc(ss.name)}"><kbd>${i + 1}</kbd><i class="st-chip" style="background:${esc(ss.c)}">${ss.svg || ''}</i></button>`;
+      return `<button class="sb-key${on ? ' on' : ''}" data-stance="${i}" ${off ? 'disabled' : ''} data-hint="${on ? ' — actuelle' : ` — ${stPrice(s)}`}" aria-label="${esc(ss.name)}"><kbd>${i + 1}</kbd><i class="st-chip" style="background:${esc(ss.c)}">${ss.svg || ''}</i></button>`;
     }).join('');
     const genShown = u.isMine && !deploying && u.isGeneral && u.q != null && bridge.selectedUnit && bridge.selectedUnit.id === u.id
       && (sim ? !!(bridge.planning && bridge.planning.canPlan) : st?.currentPlayerId === bridge.myId);
@@ -564,7 +567,7 @@ export function mountBattleHud(bridge, view) {
       const ss = sty(u.stance);
       const kind = (u.range || 1) > 1 ? 'tir' : 'cac';
       const fx = window.stanceEffectsText ? window.stanceEffectsText(u.stance, kind, 4) : '';
-      const full = [window.stanceEffectsText ? window.stanceEffectsText(u.stance) : '', window.stanceAngleText ? window.stanceAngleText(u.stance) : '', sim && window.stanceReactionText ? `si attaquée : ${window.stanceReactionText(u.stance)}` : ''].filter(Boolean).join(' — ');
+      const full = [window.stanceEffectsText ? window.stanceEffectsText(u.stance) : '', window.stanceAngleText ? window.stanceAngleText(u.stance) : '', window.stanceRuleText ? window.stanceRuleText(u.stance) : ''].filter(Boolean).join(' — ');
       // the stance's icon only, next to the name (its name and effects in the tooltip)
       stanceNow = `<i class="st-chip uc-st" style="background:${esc(ss.c)}" data-stance-id="${esc(u.stance)}">${ss.svg || ''}</i>`;
     }
@@ -579,15 +582,18 @@ export function mountBattleHud(bridge, view) {
     const icSt = stS ? `<i class="st-chip" style="background:${esc(stS.c)}">${stS.svg || ''}</i>` : icBase;
     const gTip = (title, value, help, rows, cls = '') => `<div class="ut-h"><span>${title}</span><b class="${cls}">${value}</b></div><div class="ut-help">${help}</div>${rows.length ? `<div class="ut-rows">${rows.join('')}</div>` : ''}`;
     const perTurn = (key) => [stS ? row(icSt, `Posture · ${esc(stS.name)} / tour`, SD[key] || 0) : '', ttKey && !u.isGeneral ? row(icTer, `Terrain · ${esc(terrainName)} / tour`, TD[key] || 0) : ''].filter(Boolean);
-    const gauges = [gauge('VITALITÉ', `hp${pct < 35 ? ' low' : ''}`, pct / 100, u.vitality ?? '—', u.maxVitality ?? '—',
-      gTip('VITALITÉ', `${u.vitality ?? '—'}<small>/${u.maxVitality ?? '—'}</small>`, "Les dégâts reçus la font baisser ; à zéro, l'unité est détruite.", perTurn('vitalite_tour'), pct < 35 ? 'down' : ''))];
+    const health = u.isGeneral ? 'VITALITÉ' : 'HOMMES';
+    const cost = sim && u.isMine && window.KBSim && KBSim.moraleCost ? KBSim.moraleCost(u) : { stance: 0, leave: 0 };
+    if (cost.stance + cost.leave) meta.push(chip(`−${cost.stance + cost.leave} MORAL`, 'bad', [cost.stance ? `Changement de posture : −${cost.stance}` : '', cost.leave ? `Quitter le contact : −${cost.leave}` : ''].filter(Boolean).join(' · ')));
+    const gauges = [gauge(health, `hp${pct < 35 ? ' low' : ''}`, pct / 100, u.vitality ?? '—', u.maxVitality ?? '—',
+      gTip(health, `${u.vitality ?? '—'}<small>/${u.maxVitality ?? '—'}</small>`, u.isGeneral ? "Les dégâts reçus la font baisser ; à zéro, le général meurt et son joueur est éliminé." : "5 hommes lancent un dé en attaque et en défense ; à zéro, l'unité est détruite.", perTurn('vitalite_tour'), pct < 35 ? 'down' : ''))];
     if (!u.isGeneral && u.maxMorale && u.morale != null) {
       const neg = u.morale < 0;
       gauges.push(gauge('MORAL', `mo${neg ? ' neg' : ''}`, Math.abs(u.morale) / u.maxMorale, u.morale, u.maxMorale,
-        gTip('MORAL', `${u.morale}<small>/${u.maxMorale}</small>`, neg ? "Sous zéro : l'unité fuit jusqu'à ce qu'un général la motive." : "Baisse sous les coups (intimidation de l'attaquant, moins le courage) ; sous zéro, l'unité fuit.", perTurn('moral_tour'), neg ? 'down' : '')));
+        gTip('MORAL', `${u.morale}<small>/${u.maxMorale}</small>`, neg ? "Sous zéro : l'unité fuit jusqu'à ce qu'un général la motive." : "Baisse sous les coups (intimidation de l'attaquant, moins le courage) ; sous zéro, l'unité fuit.", [...perTurn('moral_tour'), ...(cost.stance ? [row(icOrd, 'Changement de posture', -cost.stance)] : []), ...(cost.leave ? [row(icOrd, 'Quitter le contact', -cost.leave)] : [])], neg ? 'down' : '')));
     }
     if (u.speed != null) {
-      // what the orders already given this turn leave (planning: stance changes, ability and path paid)
+      // what the orders already given this turn leave (planning: ability and path paid)
       const planned = sim && u.isMine && window.KBSim && KBSim.speedLeft ? KBSim.speedLeft(u) : null;
       const left = planned != null ? planned : u.speedRemaining != null ? u.speedRemaining : u.speed;
       const night = st?.isNight && st.phase === 'battle' ? ((window.KBRules && KBRules.RULES.night && KBRules.RULES.night.speedMalus) || 0) : 0;
@@ -597,15 +603,17 @@ export function mountBattleHud(bridge, view) {
       else {
         if (stS) rows.push(row(icSt, `Posture · ${esc(stS.name)}`, SD.vitesse || 0));
         if (night) rows.push(row(icMoon, 'Nuit', -night));
+        const held = sim && (u.engagedWith || []).length ? turnRules.engagedSpeed : 0;
+        if (held) rows.push(row(icBase, 'Au contact', -held));
         const known = Math.max(u.speed > 0 ? 1 : 0, u.speed + (SD.vitesse || 0));
-        const other = turn != null ? rules_snap(turn - (night ? Math.max(1, known - night) : known)) : 0;
+        const other = turn != null ? rules_snap(turn - (night || held ? Math.max(1, known - night - held) : known)) : 0;
         if (other) rows.push(row('<i class="ut-ic">✦︎</i>', other > 0 ? 'Capacité' : 'Autre', other));
       }
       if (turn != null) rows.push(`<div class="ut-r tot"><i class="ut-ic">=</i><span>Vitesse du tour</span><b>${esc(fmtSpeed(turn))}</b></div>`);
       const spent = turn != null ? rules_snap(turn - left) : 0;
       if (spent > 0) rows.push(row(icOrd, planned != null ? 'Ordres prévus' : 'Déjà utilisée', -spent));
       gauges.push(gauge('VITESSE', 'sp', u.speed ? left / u.speed : 0, esc(fmtSpeed(left)), u.speed,
-        gTip('VITESSE', `${esc(fmtSpeed(left))}<small>/${esc(fmtSpeed(turn ?? u.speed))}</small>`, 'Ce qui reste ce tour pour se déplacer ou changer de posture (1 par changement).', rows)));
+        gTip('VITESSE', `${esc(fmtSpeed(left))}<small>/${esc(fmtSpeed(turn ?? u.speed))}</small>`, sim ? 'Ce qui reste ce tour pour se déplacer.' : 'Ce qui reste ce tour pour se déplacer ou changer de posture (1 par changement).', rows)));
     }
     const cardHtml = `
       <div class="pic">${src ? `<img src="${esc(src)}" alt="">` : ''}<span class="k">${unitKanji(u)}</span><i class="owner" style="background:${esc(color)}"></i></div>
@@ -789,7 +797,6 @@ export function mountBattleHud(bridge, view) {
     let main;
     if (o.type === 'move') main = `Déplacer · ${Math.max(0, (o.path?.length || 1) - 1)} case${(o.path?.length || 1) - 1 > 1 ? 's' : ''}`;
     else if (o.type === 'attack') main = `<em>${o.ranged ? 'Tirer' : 'Attaquer'}</em> ${tName}`;
-    else if (o.type === 'charge') main = `<em>Charger</em> ${tName}`;
     else if (o.type === 'motivate') main = 'Motiver les troupes';
     else main = 'Tenir';
     const extra = [];
@@ -803,12 +810,11 @@ export function mountBattleHud(bridge, view) {
   // without one), ✕ to cancel; folds into a thin strip (points, pictograms, a dot on the units with an order) ----
   let cmdFolded = localStorage.getItem('kb-cmd-folded') === '1';
   // the order as a row of symbols, in the order it runs: ability, stance at the start, the move (and the stance changes
-  // along it), the rest of a march, the attack / shot / charge, motivation, final facing
+  // along it), the rest of a march, the attack / shot, motivation, final facing
   const SEQ_SVG = {
     move: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h14"/><path d="M13 6l6 6-6 6"/></svg>',
     attack: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M5 5l14 14M19 5L5 19"/><path d="M4 16l4 4M20 16l-4 4"/></svg>',
     shoot: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3" fill="currentColor"/></svg>',
-    charge: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 6l6 6-6 6M12 6l6 6-6 6"/></svg>',
     motivate: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M5 21V3"/><path d="M5 4h12l-3 4 3 4H5"/></svg>',
     facing: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M20 12a8 8 0 1 1-3-6.2"/><path d="M18 3v4h-4"/></svg>',
     ability: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></svg>',
@@ -835,7 +841,6 @@ export function mountBattleHud(bridge, view) {
     }
     if (o.marchRest && o.marchRest.length) sym('more', `Marche : encore ${o.marchRest.length} case${o.marchRest.length > 1 ? 's' : ''} aux tours suivants`, 'later');
     if (o.type === 'attack') sym(o.ranged ? 'shoot' : 'attack', o.ranged ? 'Tirer' : 'Attaquer', 'hit');
-    else if (o.type === 'charge') sym('charge', 'Charger', 'hit');
     else if (o.type === 'motivate') sym('motivate', 'Motiver les troupes');
     if (o.facing != null) sym('facing', "S'orienter à l'arrivée");
     return out.join('');

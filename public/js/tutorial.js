@@ -63,7 +63,7 @@
     },
     {
       id: 'card', title: 'La fiche de l\'unité', next: true,
-      text: () => 'La fiche (en bas à gauche) : vitalité, moral, attaque, défense, armure et <b>vitesse restante</b> de l\'unité ; survolez une valeur pour son détail.',
+      text: () => 'La fiche (en bas à gauche) : hommes, moral, attaque, défense, armure et <b>vitesse restante</b> de l\'unité ; survolez une valeur pour son détail.',
       highlight: ['#selected-unit-detail'],
     },
     {
@@ -139,11 +139,11 @@
 
   // Contextual tips, shown once when the event happens (whatever the current step)
   const TIPS = {
-    defense: { title: 'Vous êtes attaqué !', text: '<b>Rien</b> : aucun jet. <b>Contre-attaquer</b> : jet de défense ; s\'il réussit, vous rendez les coups. <b>Encaisser</b> : jet de défense ; s\'il réussit, dégâts et perte de moral divisés par deux. Contre un tir, seule la phalange peut encaisser.' },
+    defense: { title: 'Vous êtes attaqué !', text: '<b>Rien</b> : aucun jet. <b>Contre-attaquer</b> : jet de défense ; s\'il réussit, vous rendez les coups. Contre un tir, pas de défense.' },
     revealed: { title: 'Ennemi débusqué', text: 'Une piétaille ennemie était cachée dans la forêt : elle apparaît dès qu\'une de vos unités lui est adjacente (ou après qu\'elle a attaqué).' },
     ambush: { title: 'Embuscade !', text: 'Votre unité est tombée sur un ennemi caché : elle s\'arrête net et perd le reste de sa vitesse. L\'embusqué est révélé.' },
     captured: { title: 'Drapeau pris', text: 'Le drapeau est à vous : +1 point au début de chaque tour tant que l\'ennemi ne le reprend pas (en finissant sa manche dessus).' },
-    night: { title: 'La nuit tombe', text: 'Vision divisée par deux, −1 de vitesse, attaques moins précises. En posture <b>Repos</b>, vos unités regagnent beaucoup de moral et de vitalité.' },
+    night: { title: 'La nuit tombe', text: 'Vision divisée par deux, −1 de vitesse, attaques moins précises. En posture <b>Repos</b>, vos unités regagnent beaucoup de moral et d\'hommes.' },
     fled: { title: 'Fuite', text: 'Une unité à 0 de moral fuit vers le bord de la carte. Votre général peut la <b>Motiver</b> (bouton Motiver) si elle est à portée de son charisme.' },
   };
 

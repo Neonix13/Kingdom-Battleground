@@ -9,7 +9,7 @@ import { mountSim } from './sim.js';
 const $ = (id) => document.getElementById(id);
 const NOTES = {
   units: 'Statistiques de base copiées dans chaque unité quand l\'armée est constituée. Le coût est en or (budget de la partie).',
-  generals: 'Le général entre en jeu avec sa vitalité, son armure, les dégâts de son arme (puissance), sa force (défense), sa stratégie (vision et initiative) et charisme / 2 (intimidation). Les capacités sont facultatives (texte ; l\'effet de la capacité active est codé dans le moteur).',
+  generals: 'Le général entre en jeu avec sa vitalité, son armure, sa force (dégâts), sa stratégie (vision et initiative) et son charisme (moral infligé, motivation). Les capacités sont facultatives (texte ; l\'effet de la capacité active est codé dans le moteur).',
   terrains: 'Modificateurs appliqués à une unité selon le terrain de sa case (CàC = corps à corps, tir = à distance).',
   segments: 'Modificateurs des bords entre deux cases (rivières, murs, ponts…) appliqués lors d\'un combat ou d\'un déplacement à travers le bord.',
   stances: 'Modificateurs des postures choisies par les joueurs pour leurs unités.',

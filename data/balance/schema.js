@@ -31,7 +31,7 @@ const COMBAT_MODIFIERS = [
   modifier('armure', 'Armure', 'Armure / tour'),
   modifier('armure_tour', 'Armure / tour', 'Armure / tour'),
   modifier('moral_tour', 'Moral / tour', 'Armure / tour'),
-  modifier('vitalite_tour', 'Vitalité / tour', 'Armure / tour'),
+  modifier('vitalite_tour', 'Hommes / tour', 'Armure / tour'),
 ];
 
 const SPEC = {
@@ -42,8 +42,8 @@ const SPEC = {
       str('id', 'Identifiant', 1, 40, { pattern: ID_PATTERN, readOnly: true }),
       str('name', 'Nom', 1, 60),
       { key: 'category', label: 'Catégorie', type: 'enum', options: ['Infanterie', 'Chevaux', 'Tireurs', 'Chars'] },
-      int('vitality', 'Vitalité', 1, 2000, { group: 'Vitalité' }),
-      int('maxVitality', 'Vitalité max', 1, 2000, { group: 'Vitalité' }),
+      int('vitality', 'Hommes', 1, 2000, { group: 'Hommes' }),
+      int('maxVitality', 'Hommes max', 1, 2000, { group: 'Hommes' }),
       int('morale', 'Moral', 1, 2000, { group: 'Moral' }),
       int('maxMorale', 'Moral max', 1, 2000, { group: 'Moral' }),
       int('attack', 'Attaque', 0, 40),
@@ -56,12 +56,12 @@ const SPEC = {
       int('cost', 'Coût', 50, 10000, { hint: 'or ; minimum 50 (le constructeur d\'armée de l\'IA boucle sur le coût)' }),
       str('bonus', 'Bonus (texte)', 0, 400, { multiline: true }),
       str('bonusType', 'Type de bonus', 1, 40, { pattern: ID_PATTERN, optional: true }),
-      int('bonusValue', 'Valeur du bonus', 0, 100, { optional: true, group: 'Capacité', hint: 'moral/tour (piétaille), % de vitalité (soldats), +puissance (lanciers), +vitesse (cav. légère), % du moral infligé aux voisins (cav. lourde)' }),
+      int('bonusValue', 'Valeur du bonus', 0, 100, { optional: true, group: 'Capacité', hint: 'moral/tour (piétaille), % d\'hommes (soldats), +puissance (lanciers), +vitesse (cav. légère), % du moral infligé aux voisins (cav. lourde)' }),
       int('bonusRange', 'Portée du bonus', 0, 20, { optional: true, group: 'Capacité', hint: 'en cases : aucun ennemi à moins de (assassin)' }),
       int('bonusCost', 'Coût de la capacité', 0, 12, { optional: true, group: 'Capacité', hint: 'vitesse dépensée (espion, assassin, bâtisseurs)' }),
     ],
     rules: [
-      { type: 'lte', a: 'vitality', b: 'maxVitality', message: 'La vitalité ne peut pas dépasser la vitalité max.' },
+      { type: 'lte', a: 'vitality', b: 'maxVitality', message: 'Les hommes ne peuvent pas dépasser le maximum.' },
       { type: 'lte', a: 'morale', b: 'maxMorale', message: 'Le moral ne peut pas dépasser le moral max.' },
     ],
   },
@@ -123,7 +123,7 @@ const SPEC = {
       int('vitesse_fixe', 'Coût fixe', 0, 10, { optional: true, hint: 'coût exact en vitesse pour traverser (vide = coût normal)' }),
       bool('infranchissable', 'Infranchissable'),
       bool('infranchissable_cavalerie', 'Infranch. cavalerie'),
-      { key: 'special', label: 'Spécial', type: 'enum', options: ['collapse_1d4'], nullable: true, hint: 'collapse_1d4 : 1 chance sur 4 de perdre autant de vitalité que son armure' },
+      { key: 'special', label: 'Spécial', type: 'enum', options: ['collapse_1d4'], nullable: true, hint: 'collapse_1d4 : 1 chance sur 4 de perdre autant d\'hommes que son armure' },
       int('puissance_vs_cavalry', 'Puiss. vs cavalerie', -10, 20, { optional: true }),
     ],
   },

@@ -24,7 +24,7 @@ function orderKind(order, prev) {
   if (!order) return null;
   prev = prev || {};
   if (same(order, prev)) return null;
-  if ((order.type === 'attack' || order.type === 'charge') && !(order.type === prev.type && same(order.targetId, prev.targetId) && same(order.path, prev.path))) return 'attack';
+  if (order.type === 'attack' && !(order.type === prev.type && same(order.targetId, prev.targetId) && same(order.path, prev.path))) return 'attack';
   if (order.type === 'motivate' && prev.type !== 'motivate') return 'motivate';
   if (order.ability && !same(order.ability, prev.ability)) return 'ability';
   if (order.unitAbility && !same(order.unitAbility, prev.unitAbility)) return order.unitAbility.kind === 'vanish' ? null : 'work';

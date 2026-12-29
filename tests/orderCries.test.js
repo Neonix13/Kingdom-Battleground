@@ -49,7 +49,7 @@ test('simultaneous orders: the cry follows what changed', async () => {
   assert.strictEqual(so(null, { type: 'move', path: [[1, 1]] }), null);
   assert.strictEqual(so({ type: 'move', path: [[1, 1]] }, { type: 'move', path: [[1, 1]] }), null);
   assert.strictEqual(so({ type: 'attack', targetId: 'e1' }).name, 'cry_attack');
-  assert.strictEqual(so({ type: 'charge', targetId: 'e1', path: [[1, 1]] }).name, 'cry_attack');
+  assert.strictEqual(so({ type: 'attack', targetId: 'e1', path: [[1, 1]] }).name, 'cry_attack');
   assert.strictEqual(so({ type: 'motivate' }).name, 'cry_motivate');
   assert.strictEqual(so({ type: 'move', path: [[1, 1]], ability: {} }, { type: 'move', path: [[1, 1]] }).name, 'cry_ability');
   assert.strictEqual(so({ type: 'move', path: [[1, 1], [1, 2]] }, { type: 'move', path: [[1, 1]] }).name, 'cry_move');

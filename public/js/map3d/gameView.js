@@ -308,17 +308,11 @@ export async function mountGameView(bridge, { container }) {
     const kj = cn ? `cn:${cn}` : u.isGeneral ? 'general' : u.typeId;
     const kEl = el.querySelector('.k');
     if (kEl.dataset.t !== kj) { kEl.dataset.t = kj; kEl.classList.toggle('cn', !!cn); kEl.innerHTML = cn || self.KBUnitIcon(u.typeId, u.isGeneral); }
-    // kanji tags for the state only (the cloth's colour already tells the side, the gold edge the general, a slow blink a hidden unit): stunned
-    const tags = [];
-    if (u.stunned) tags.push('<i class="u3-tag stun" title="Sonné">暈</i>');
-    const tagEl = el.querySelector('.u3-tags');
-    const tagHtml = tags.join('');
-    if (tagEl.dataset.h !== tagHtml) { tagEl.dataset.h = tagHtml; tagEl.innerHTML = tagHtml; }
     const hp = Math.max(0, Math.min(1, (u.vitality ?? 1) / (u.maxVitality || 1)));
     const hpBar = el.querySelector('.u3-vbar.hp');
     hpBar.firstChild.style.height = (hp * 100).toFixed(0) + '%';
     hpBar.classList.toggle('low', hp <= 0.35);
-    hpBar.title = `Vitalité ${u.vitality ?? '?'} / ${u.maxVitality ?? '?'}`;
+    hpBar.title = `${u.isGeneral ? 'Vitalité' : 'Hommes'} ${u.vitality ?? '?'} / ${u.maxVitality ?? '?'}`;
     const moBar = el.querySelector('.u3-vbar.mo');
     if (!u.isGeneral && u.maxMorale && u.morale != null) { // a general has no morale to lose
       // negative morale (the unit flees below zero): red stripes from the top, as long as the deficit
@@ -344,7 +338,6 @@ export async function mountGameView(bridge, { container }) {
     el.classList.toggle('moved', !!(u.hasMoved && u.isMine));
     el.classList.toggle('fleeing', !!u.isFleeing);
     el.classList.toggle('concealed', !!u.concealed);
-    el.classList.toggle('stunned', !!u.stunned);
     return el;
   }
 
@@ -542,8 +535,8 @@ export async function mountGameView(bridge, { container }) {
     if (bridge.simultaneous && !bridge.playback) for (const o of shownOrders) {
       const path = o.path && o.path.length > 1 ? o.path : null;
       const end = path ? path[path.length - 1] : null;
-      // an attack or a charge ends facing its target: no facing arrow
-      const d = o.type === 'attack' || o.type === 'charge' || (o.marchRest && o.marchRest.length) ? null : finalDir(o);
+      // an attack ends facing its target: no facing arrow
+      const d = o.type === 'attack' || (o.marchRest && o.marchRest.length) ? null : finalDir(o);
       if (!d) continue;
       const u = shownUnits.find((x) => String(x.id) === String(o.unitId));
       const at = end || (u ? [u.q, u.r] : null);

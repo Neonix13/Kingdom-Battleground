@@ -42,19 +42,18 @@ const rng = (s) => (s.min === s.max ? `${s.max}` : `${s.min}–${s.max}`);
 function previewHtml(p, att, tgt) {
   if (p === false) return '';
   if (!p) return '<span class="dp-wait">Dégâts possibles : calcul…</span>';
-  if (p.kind === 'duel') return '<b>Dégâts possibles</b><div>Duel de généraux : D20 + Force à chaque passe.</div>';
-  const absorb = p.choice === 'absorb';
-  const lines = [`<div class="dp-row"><span>${esc(tgt.name)}</span><span class="dp-v">−${Math.round(p.dmg.avg)} vit.</span><span class="dp-r">(${rng(p.dmg)})</span></div>`];
+  if (p.kind === 'duel') return '<b>Dégâts possibles</b><div>Duel à mort : Force × (Force + D20) ÷ 2 par coup, chacun son tour.</div>';
+  const men = (u) => (u.isGeneral ? 'vit.' : 'hommes');
+  const lines = [`<div class="dp-row"><span>${esc(tgt.name)}</span><span class="dp-v">−${Math.round(p.dmg.avg)} ${men(tgt)}</span><span class="dp-r">(${rng(p.dmg)})</span></div>`];
   if (!tgt.isGeneral) lines.push(`<div class="dp-row"><span></span><span class="dp-v">−${Math.round(p.morale.avg)} moral</span><span class="dp-r">(${rng(p.morale)})</span></div>`);
-  if (p.kind === 'melee' && (p.choice === 'counter' || absorb) && p.counter.max > 0) {
-    lines.push(`<div class="dp-row dp-counter"><span>Riposte sur ${esc(att.name)}</span><span class="dp-v">−${Math.round(p.counter.avg)} vit.</span><span class="dp-r">(${rng(p.counter)})</span></div>`);
+  if (p.kind === 'melee' && p.choice === 'counter' && p.counter.max > 0) {
+    lines.push(`<div class="dp-row dp-counter"><span>Défense sur ${esc(att.name)}</span><span class="dp-v">−${Math.round(p.counter.avg)} ${men(att)}</span><span class="dp-r">(${rng(p.counter)})</span></div>`);
     if (!att.isGeneral) lines.push(`<div class="dp-row dp-counter"><span></span><span class="dp-v">−${Math.round(p.counterMorale.avg)} moral</span><span class="dp-r">(${rng(p.counterMorale)})</span></div>`);
   }
   const odds = [];
   if (p.kill) odds.push(`${p.kill} % de détruire la cible`);
   if (p.rout) odds.push(`${p.rout} % de la mettre en fuite`);
-  const sim = window.gameBridge && window.gameBridge.simultaneous;
-  const how = absorb ? (p.kind === 'ranged' ? 'si la cible encaisse' : 'la cible encaisse (dégâts ÷ 2)') : p.choice === 'counter' ? (sim ? 'la cible riposte' : 'si la cible riposte ; ÷ 2 si elle encaisse') : 'sans défense de la cible';
+  const how = p.choice === 'counter' ? 'si la cible se défend' : 'sans défense de la cible';
   return `<b>Dégâts possibles</b> <small>moyenne (min–max), ${how}</small>${lines.join('')}${odds.length ? `<div class="dp-odds">${odds.join(' · ')}</div>` : ''}`;
 }
 function esc(s) { return String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
@@ -92,13 +91,14 @@ export function attackTipHtml(att, tgt, types, from = null) {
   const angle = attackAngle(tgt, from ? from.q : att.q, from ? from.r : att.r);
   if (angle) notes.push(`Attaque ${angle.name} : +${angle.mod} (attaque, puissance, intimidation ; armure adverse −${angle.mod})`);
   if (abA && abA.type === 'anti_cavalry' && cav.includes(tgt.category)) notes.push(`Lanciers : +${abA.value} puissance`);
-  if (!ranged && abT && abT.type === 'anti_cavalry' && cav.includes(att.category)) notes.push(`Lanciers en face : +${abT.value} puissance en riposte`);
+  if (!ranged && abT && abT.type === 'anti_cavalry' && cav.includes(att.category)) notes.push(`Lanciers en face : +${abT.value} puissance en défense`);
   if (ranged && abT && abT.type === 'anti_cavalry') notes.push(`Lanciers : +${R.RULES.abilities.anti_cavalry.rangedArmor} armure contre les tirs`);
   if (!ranged && abA && abA.type === 'charge_bonus') notes.push(`Cavalier lourd : ${abA.value} % du moral infligé touche aussi les voisins de la cible`);
-  if (!ranged && abA && abA.type === 'execute_low_hp') notes.push(`Soldats : exécute sous ${abA.value} % de vitalité`);
+  if (!ranged && abA && abA.type === 'execute_low_hp') notes.push(`Soldats : exécute sous ${abA.value} % d'hommes`);
   if (abA && abA.type === 'speed_free') notes.push(`Cavalier léger : l'attaque coûte ${R.RULES.abilities.speed_free.attackCost} de vitesse, il peut encore bouger`);
   if (ranged && abT && abT.type === 'defend_ranged') notes.push(`Phalange : +${abT.value} armure contre les tirs`);
-  if (ranged) notes.push('Tir : pas de jet de défense');
+  if (ranged) notes.push('Tir : pas de test de défense');
+  if (window.gameBridge && window.gameBridge.simultaneous && !ranged) notes.push('La cible se défend une seule fois par tour ; les deux unités restent ensuite bloquées au contact.');
   // Stances of both sides and what they bring to this kind of attack
   const kind = ranged ? 'tir' : 'cac';
   const sty = (u) => (!u.isGeneral && u.stance && window.stanceStyle ? window.stanceStyle(u.stance) : null);
@@ -109,16 +109,14 @@ export function attackTipHtml(att, tgt, types, from = null) {
   const ft = fx(tgt, /^(defense|courage|esquive)_|^armure$/);
   if (sty(att)) notes.push(`<b>${att.name}</b> en ${sty(att).name} : ${fa.length ? fmtFx(fa) : 'pas de modificateur d\'attaque'}`);
   if (sty(tgt)) {
-    const sim = window.gameBridge && window.gameBridge.simultaneous;
-    const react = sim && window.stanceReactionText ? ` · ${window.stanceReactionText(tgt.stance)}` : '';
-    notes.push(`<b>${tgt.name}</b> en ${sty(tgt).name} : ${ft.length ? fmtFx(ft) : 'pas de modificateur de défense'}${react}`);
+    notes.push(`<b>${tgt.name}</b> en ${sty(tgt).name} : ${ft.length ? fmtFx(ft) : 'pas de modificateur de défense'}`);
   }
   const dice = (u) => (u.isGeneral ? 'd20' : `${Math.max(1, Math.floor((u.vitality || 0) / ((R && R.RULES.combat.diceDivisor) || 5)))} dés`);
   return `<b>${ranged ? 'Tir' : 'Attaque'}</b> : ${att.name} → ${tgt.name}<div class="vs">
       ${row('Posture', chip(att), chip(tgt))}
-      ${row('Attaque / Défense', att.attack ?? att.force, tgt.defense ?? tgt.force ?? '–')}
+      ${row('Attaque / Défense', att.isGeneral ? `Force ${att.force}` : att.attack, tgt.isGeneral ? `Force ${tgt.force}` : tgt.defense)}
       ${row('Dés', dice(att), dice(tgt))}
       ${row('Puissance / Armure', att.power, tgt.armor)}
-      ${row('Vitalité', att.vitality, tgt.vitality)}
+      ${row(att.isGeneral && tgt.isGeneral ? 'Vitalité' : 'Hommes', att.vitality, tgt.vitality)}
       ${row('Moral', att.morale ?? '–', tgt.morale ?? '–')}</div>${damagePreview(att, tgt, from)}${notes.map((n) => `<div class="note">${n}</div>`).join('')}`;
 }

@@ -735,8 +735,8 @@ function createProtocol({ store, transport, scheduler = null, now = Date.now, co
   H.create_room = async (connId, data) => {
     const name = v.name(data.playerName);
     const mapId = typeof data.mapId === 'string' && maps.mapExists(data.mapId) ? data.mapId : 'default';
-    // the client asks for its default turn mode (simultaneous in the lobby and solo); without it, sequential
-    const mode = isModeAvailable(data.mode) ? data.mode : 'sequential';
+    // rooms are simultaneous; without a mode (tutorial), sequential
+    const mode = data.mode ? 'simultaneous' : 'sequential';
     const playerId = randomId('p_');
     const token = randomToken();
     let room = null;

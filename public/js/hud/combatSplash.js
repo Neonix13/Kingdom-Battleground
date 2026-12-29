@@ -4,7 +4,7 @@
 // Every combat of the game can be opened again (open(index), from the journal or the "dernier combat" button),
 // with ◀ ▶ between the combats of the same turn.
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const DEF_LABEL = { counter: 'Contre-attaque', absorb: 'Encaissement', rien: 'Aucune réponse' };
+const DEF_LABEL = { counter: 'Défense', rien: 'Pas de défense' };
 
 export function createCombatSplash({ bridge, portrait, kanji, isActive }) {
   const root = document.createElement('div');
@@ -113,23 +113,23 @@ export function createCombatSplash({ bridge, portrait, kanji, isActive }) {
     const verdict = log.targetKilled ? 'DÉTRUIT' : log.hit ? 'TOUCHÉ' : 'RATÉ';
     const rows = [];
     const b = log.breakdown || {};
-    if (b.generalD20 != null) rows.push(['Jet du général', `Force ${b.attackBase} − dé <b>${b.generalD20}</b> + 80 = <b>${b.generalAttValue}</b>`]);
+    if (b.generalD20 != null) rows.push(['Jet du général', `Force × (Force + dé) ÷ 2 · dé <b>${b.generalD20}</b> = <b>${Math.round(b.generalAttValue)}</b>`]);
     else if (b.NGOAtt != null) rows.push(['Jet d\'attaque', `<b>${b.attReussite}</b> réussites sur ${b.NGOAtt} dés (d20 ≤ ${b.attackEff})${b.angleName ? ` · attaque ${b.angleName === 'dos' ? 'de dos' : 'de flanc'}` : ''}`]);
-    if (log.hit && b.ratARDef != null) rows.push(['Dégâts', `puissance ${b.effectivePowerAtt ?? b.basePowerAtt} · armure ${b.effectiveArmorDef} (ratio ${Math.round(b.ratARDef * 100)} %)`]);
+    if (log.hit && b.ratARDef != null) rows.push(['Dégâts', `${b.generalD20 != null ? '' : `puissance ${b.effectivePowerAtt ?? b.basePowerAtt}${b.extraPower ? ` (dont élan +${b.extraPower})` : ''} · `}armure ${b.effectiveArmorDef} (ratio ${Math.round(b.ratARDef * 100)} %)`]);
     if (b.defReussite != null && b.NGODef != null) rows.push(['Défense', `<b>${b.defReussite}</b> réussites sur ${b.NGODef} dés (d20 ≤ ${b.defEff})`]);
-    else if (b.generalD20Def != null) rows.push(['Riposte du général', `Force ${b.defBase} − dé <b>${b.generalD20Def}</b> + 80 = <b>${b.generalAttValueDef}</b>`]);
+    else if (b.generalD20Def != null) rows.push(['Défense du général', `Force × (Force + dé) ÷ 2 · dé <b>${b.generalD20Def}</b> = <b>${Math.round(b.generalAttValueDef)}</b>`]);
+    const health = b.defenderCharisma != null ? 'vitalité' : 'hommes';
     const lines = [];
     if (log.hit) {
-      const parts = [`−${log.dmgReceived ?? 0} vitalité`];
+      const parts = [`−${log.dmgReceived ?? 0} ${health}`];
       if (log.moralDmg) parts.push(`−${log.moralDmg} moral`);
       lines.push(`<span class="big">${parts.join(' · ')}</span>`);
       const max = T.u && T.u.maxVitality;
-      if (log.targetVitalityLeft != null && !log.targetKilled) lines.push(`${esc(T.name)} : ${log.targetVitalityLeft}${max ? ` / ${max}` : ''} vitalité`);
+      if (log.targetVitalityLeft != null && !log.targetKilled) lines.push(`${esc(T.name)} : ${log.targetVitalityLeft}${max ? ` / ${max}` : ''} ${health}`);
     } else lines.push(`<span class="big">Aucun dégât</span>`);
     let foot = '';
     const dc = log.defenseChoice;
     if (dc === 'counter') foot = log.defenseSuccess ? `${DEF_LABEL.counter} réussie : <b>−${log.counterDmgReceived ?? 0}</b> pour ${esc(A.name)}${log.counterMoralDmg ? ` · −${log.counterMoralDmg} moral` : ''}` : `${DEF_LABEL.counter} ratée`;
-    else if (dc === 'absorb') foot = `${DEF_LABEL.absorb} : <b>${log.counterDmgReceived ?? 0}</b> PV absorbés`;
     else if (dc) foot = DEF_LABEL[dc] || esc(dc);
     const sr = stancesRow(log);
     if (sr) rows.push(sr);
@@ -142,12 +142,12 @@ export function createCombatSplash({ bridge, portrait, kanji, isActive }) {
   function duelBody(log, A, T) {
     const d = log.duel;
     const nm = (id) => (id === log.attackerId ? A.name : id === log.targetId ? T.name : 'Unité inconnue');
-    const rows = (d.rounds || []).map((r, i) => [`Passe ${i + 1}`, `<b>${r.attackerRoll}</b> contre <b>${r.defenderRoll}</b> → ${r.attacker ? `${esc(nm(r.attacker))} frappe (−${r.dmg})` : 'parade'}`]);
-    const verdict = d.winnerId ? 'VICTOIRE' : 'INDÉCIS';
-    const lines = [d.winnerId ? `<span class="big">${esc(nm(d.winnerId))} remporte le duel</span>` : '<span class="big">Personne ne l\'emporte</span>'];
+    const all = d.rounds || [];
+    const rows = all.slice(-4).map((r) => [`Coup ${all.indexOf(r) + 1}`, `dé <b>${r.d20}</b> → ${esc(nm(r.attacker))} frappe (−${r.dmg}, reste ${r.left})`]);
+    const verdict = 'VICTOIRE';
+    const lines = [`<span class="big">${esc(nm(d.winnerId))} remporte le duel</span>`];
     let foot = '';
     if (log.generalKilled) foot = `<b>${esc(log.eliminatedPlayer || '')} perd son général</b>`;
-    else if (d.stunned) foot = 'Le vaincu est sonné, son armée vacille.';
     return { verdict, rows, lines, foot };
   }
 
@@ -157,7 +157,7 @@ export function createCombatSplash({ bridge, portrait, kanji, isActive }) {
     const duel = !!log.duel;
     const body = duel ? duelBody(log, A, T) : normalBody(log, A, T);
     const kj = duel ? '闘' : log.ranged ? '射' : '撃';
-    const verdictCls = body.verdict === 'RATÉ' || body.verdict === 'INDÉCIS' ? 'miss' : '';
+    const verdictCls = body.verdict === 'RATÉ' ? 'miss' : '';
     const rows = body.rows.map(([k, v]) => `<div class="sp-row"><span>${esc(k)}</span><span>${v}</span></div>`).join('');
     const result = `<div class="sp-result">
         <div class="sp-head"><span class="sp-verdict hud-dela ${verdictCls}">${body.verdict}</span><div class="sp-lines">${body.lines.map((l) => `<div>${l}</div>`).join('')}</div></div>

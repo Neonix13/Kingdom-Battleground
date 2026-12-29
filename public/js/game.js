@@ -326,9 +326,9 @@ function segmentEdgeKey(q1, r1, q2, r2) {
 
 // Stance icons
 const stanceIcons = {};
-const stanceList = ['marche','combat','charge','repos','defense_combat','defense_distance'];
-const stanceIconFiles = { marche:'marche', combat:'combat', charge:'charge', repos:'repos', defense_combat:'def_charge', defense_distance:'def_eparse' };
-const stanceNames = { marche:'Marche', combat:'Combat', charge:'Charge', repos:'Repos', defense_combat:'Déf. combat', defense_distance:'Déf. distance' };
+const stanceList = ['marche','combat','charge','repos','defense_combat','defense_distance','riposte'];
+const stanceIconFiles = { marche:'marche', combat:'combat', charge:'charge', repos:'repos', defense_combat:'def_charge', defense_distance:'def_eparse', riposte:'riposte' };
+const stanceNames = { marche:'Marche', combat:'Combat', charge:'Charge', repos:'Repos', defense_combat:'Déf. combat', defense_distance:'Déf. distance', riposte:'Riposte' };
 const TERRAINS_DATA = {
   plain:    { name:'Plaines', vitesse:0, attack_cac:0, attack_tir:0, defense_cac:0, defense_tir:0, puissance_cac:0, puissance_tir:0, intimidation_cac:0, intimidation_tir:0, courage_cac:0, courage_tir:0, esquive_cac:0, esquive_tir:0, precision_cac:0, precision_tir:0, armure:0, armure_tour:0, moral_tour:0, vitalite_tour:0 },
   forest:   { name:'Forêts', vitesse:-1, attack_cac:0, attack_tir:-1, defense_cac:2, defense_tir:2, puissance_cac:0, puissance_tir:-1, intimidation_cac:2, intimidation_tir:2, courage_cac:-1, courage_tir:-2, esquive_cac:1, esquive_tir:2, precision_cac:-1, precision_tir:-1, armure:1, armure_tour:0, moral_tour:0, vitalite_tour:0 },
@@ -344,6 +344,7 @@ const STANCES_DATA = {
   repos:            { vitesse:-1, attack_cac:-2, attack_tir:-2, defense_cac:-2, defense_tir:-2, puissance_cac:-2, puissance_tir:-1, intimidation_cac:-2, intimidation_tir:-1, courage_cac:-1, courage_tir:-1, esquive_cac:0, esquive_tir:-2, precision_cac:-1, precision_tir:-1, armure:0, armure_tour:1, moral_tour:10, vitalite_tour:5 },
   defense_combat:   { vitesse:-1, attack_cac:-2, attack_tir:-1, defense_cac:3, defense_tir:-2, puissance_cac:-1, puissance_tir:0, intimidation_cac:0, intimidation_tir:1, courage_cac:1, courage_tir:-1, esquive_cac:1, esquive_tir:-1, precision_cac:0, precision_tir:-2, armure:1, armure_tour:0, moral_tour:0, vitalite_tour:0 },
   defense_distance: { vitesse:0, attack_cac:-3, attack_tir:0, defense_cac:-2, defense_tir:0, puissance_cac:-2, puissance_tir:0, intimidation_cac:-2, intimidation_tir:-1, courage_cac:-1, courage_tir:1, esquive_cac:2, esquive_tir:4, precision_cac:-2, precision_tir:-1, armure:0, armure_tour:0, moral_tour:0, vitalite_tour:0 },
+  riposte:          { vitesse:0, attack_cac:0, attack_tir:0, defense_cac:0, defense_tir:0, puissance_cac:0, puissance_tir:0, intimidation_cac:0, intimidation_tir:0, courage_cac:0, courage_tir:0, esquive_cac:0, esquive_tir:0, precision_cac:0, precision_tir:0, armure:0, armure_tour:0, moral_tour:0, vitalite_tour:0 },
 };
 
 // ---- Stance display (pictogram + colour on tokens, plates, HUD card, attack tip and combat card) ----
@@ -355,6 +356,7 @@ const STANCE_STYLE = {
   repos: { c: '#3b78b8', icon: 'M19 14.5A8 8 0 1 1 9.5 5a6.2 6.2 0 0 0 9.5 9.5zM15 4h4l-4 4h4' },
   defense_combat: { c: '#a8790c', icon: 'M12 3l7.5 3v5.5c0 5-3.5 8-7.5 9.5-4-1.5-7.5-4.5-7.5-9.5V6zM12 7v10M8 11h8' },
   defense_distance: { c: '#2a8270', icon: 'M13 4l7 2.7v5c0 4.6-3.2 7.4-7 8.8-3.8-1.4-7-4.2-7-8.8M3 3l7 7M3 3v3.5M3 3h3.5' },
+  riposte: { c: '#7a3f8f', icon: 'M9 4L4 9l5 5M4 9h10a5.5 5.5 0 0 1 0 11H8' },
 };
 function stanceIconSvg(id, size = 14, color = '#fff') {
   const d = (STANCE_STYLE[id] || {}).icon;
@@ -388,7 +390,7 @@ const STANCE_FIELDS = [
   ['puissance_cac', 'puissance mêlée'], ['puissance_tir', 'puissance tir'], ['intimidation_cac', 'intimidation mêlée'], ['intimidation_tir', 'intimidation tir'],
   ['courage_cac', 'courage mêlée'], ['courage_tir', 'courage tir'], ['esquive_cac', 'esquive mêlée'], ['esquive_tir', 'esquive tirs'],
   ['precision_cac', 'précision mêlée'], ['precision_tir', 'précision tir'], ['armure', 'armure'],
-  ['armure_tour', 'armure / tour'], ['moral_tour', 'moral / tour'], ['vitalite_tour', 'vitalité / tour'],
+  ['armure_tour', 'armure / tour'], ['moral_tour', 'moral / tour'], ['vitalite_tour', 'hommes / tour'],
 ];
 function stanceEffects(id, kind = null) {
   const d = STANCES_DATA[id] || {};
@@ -411,11 +413,22 @@ function stanceAngleText(id) {
   if (t[0]) parts.push(`face +${t[0]}`);
   return parts.length ? `attaquée : ${parts.join(', ')}` : '';
 }
-// Response of a unit attacked in this stance in simultaneous mode (RULES.simultaneous.stanceReaction)
-function stanceReactionText(id) {
-  const r = KBRules.RULES.simultaneous && KBRules.RULES.simultaneous.stanceReaction ? KBRules.RULES.simultaneous.stanceReaction[id] : null;
-  return { counter: 'contre-attaque', absorb: 'encaisse', rien: 'ne répond pas' }[r] || '';
+// What a stance changes in the way a unit moves and fights (docs/refonte-tour.md)
+function stanceRuleText(id) {
+  if (!(window.KBSim && KBSim.active())) return '';
+  const T = KBRules.RULES.turn;
+  return {
+    marche: 'S\'arrête devant un ennemi sur son chemin.',
+    combat: 'Contourne un ennemi sur son chemin.',
+    charge: `+${T.charge.perHex} puissance par case parcourue avant l'attaque (maximum +${T.charge.max}). Tente de traverser un ennemi sur son chemin.`,
+    repos: 'Reste sur place si sa cible s\'éloigne.',
+    defense_combat: 'Ne peut pas attaquer.',
+    defense_distance: 'Reste sur place si sa cible s\'éloigne.',
+    riposte: 'Ne peut pas attaquer. Arrête et frappe le premier ennemi qui arrive à son contact.',
+  }[id] || '';
 }
+// Name of the health stat: men for the troops, vitality for a general, who stands alone
+function healthName(unit) { return unit && unit.isGeneral ? 'Vitalité' : 'Hommes'; }
 
 // Balance data (data/balance/*.json): /api/balance on the local server, else the tables frozen for the battle
 // (game_state.balanceTables, sent at battle start and on resync). The hardcoded copies above are the fallback.
@@ -1106,7 +1119,7 @@ function showUnitDetail(unit) {
   const speedLabel = unit.speedRemaining != null ? `${fmtSpeed(unit.speedRemaining)}/${unit.speed}` : `${unit.speed}`;
   const stanceLabel = unit.stance ? (stanceNames[unit.stance] || unit.stance) : '—';
 
-  statRows.push(`<div class="stat-row"><span>Vitalité</span><span>${unit.vitality}/${unit.maxVitality}</span></div>`);
+  statRows.push(`<div class="stat-row"><span>${healthName(unit)}</span><span>${unit.vitality}/${unit.maxVitality}</span></div>`);
   statRows.push(`<div class="stat-row"><span>Moral</span><span>${unit.morale != null ? unit.morale : '—'}/${unit.maxMorale != null ? unit.maxMorale : '—'}</span></div>`);
   if (!unit.isGeneral) {
     addStat('Attaque', unit.attack, 'attack_cac', 'attack_cac');
@@ -1114,16 +1127,15 @@ function showUnitDetail(unit) {
     addStat('Défense', unit.defense, 'defense_cac', 'defense_cac');
     addStat('Armure', unit.armor, 'armure', 'armure');
   } else {
-    statRows.push(`<div class="stat-row"><span>Attaque</span><span>${unit.attack}</span></div>`);
-    statRows.push(`<div class="stat-row"><span>Puissance</span><span>${unit.power}</span></div>`);
-    statRows.push(`<div class="stat-row"><span>Défense</span><span>${unit.defense}</span></div>`);
+    statRows.push(`<div class="stat-row"><span>Force</span><span>${unit.force}</span></div>`);
+    statRows.push(`<div class="stat-row"><span>Stratégie</span><span>${unit.strategy}</span></div>`);
+    statRows.push(`<div class="stat-row"><span>Charisme</span><span>${unit.charisma}</span></div>`);
     statRows.push(`<div class="stat-row"><span>Armure</span><span>${unit.armor}</span></div>`);
   }
   statRows.push(`<div class="stat-row"><span>Vitesse</span><span>${speedLabel}</span></div>`);
   if (unit.range > 1) statRows.push(`<div class="stat-row"><span>Portée</span><span>${unit.range} cases</span></div>`);
   if (unit.visionRange > 0) statRows.push(`<div class="stat-row"><span>Vision</span><span>${unit.visionRange} cases</span></div>`);
   if (unit.isMine && unit.concealed) statRows.push(`<div class="stat-row" style="color:#8cdc8c"><span>Embuscade</span><span>cachée</span></div>`);
-  if (unit.stunned) statRows.push(`<div class="stat-row" style="color:#e08080"><span>Duel perdu</span><span>sonné</span></div>`);
   if (!unit.isGeneral) {
     statRows.push(`<div class="stat-row"><span>Posture</span><span>${stanceLabel}</span></div>`);
     statRows.push(`<div class="stat-row" style="color:#a89060;font-size:0.8em"><span>Terrain</span><span>${terrainName}</span></div>`);
@@ -1505,30 +1517,40 @@ function toggleRules() {
   const tc = R.movement.terrainCost;
   const frac = (v) => (Math.abs(v - 1 / 3) < 1e-9 ? '1/3' : Math.abs(v - 0.5) < 1e-9 ? '1/2' : String(v));
   document.getElementById('rules-content').innerHTML = `
+    <h3>Le tour</h3>
+    <p>Chacun donne ses ordres en secret, puis les unités jouent l'une après l'autre. Leur initiative : Stratégie de leur général − distance avec lui + D20 ; le plus haut score joue en premier.
+    À la fin du tour, les unités récupèrent moral, hommes et armure selon leur posture, le terrain et l'heure.</p>
+    <h3>Le combat</h3>
+    <p>5 hommes forment 1 Go ; chaque Go lance un D20. Une unité attaque une fois par tour et se défend une fois par tour ; sa défense blesse l'attaquant. On ne se défend pas contre un tir.
+    Après un corps à corps, les deux unités sont bloquées jusqu'au tour suivant, où elles ont ${R.turn.engagedSpeed} de vitesse en moins ; quitter le contact coûte ${R.turn.disengageMorale} de moral.
+    Une unité dont le moral passe sous 0 fuit ; elle obéit à nouveau à partir de 1.</p>
+    <h3>Les postures</h3>
+    <p>Changer de posture coûte ${R.turn.stanceMorale} de moral, jamais de vitesse ; passer en Repos est gratuit.
+    Un ennemi sur le chemin : en Marche ou en Riposte, l'unité s'arrête devant ; en Combat, elle le contourne ; en Charge, elle tente de le traverser (D20 ≤ attaque) ; en Défense ou en Repos, elle ne part pas.
+    Charge : +${R.turn.charge.perHex} puissance par case parcourue avant l'attaque (maximum +${R.turn.charge.max}) ; sans avancer, elle repasse en Combat.
+    Riposte et Défense de combat : pas d'attaque. Riposte : le premier ennemi qui arrive au contact est arrêté et frappé.</p>
     <h3>Déplacement</h3>
     <p>Coût pour entrer dans une case : plaine ${tc.plain}, route ${frac(tc.road)}, forêt ${tc.forest}, fleuve ${tc.river}, bâtiment ${tc.building}, pont ${frac(tc.bridge)}.
     Montée : +${R.movement.slopeUpPerLevel} par niveau ; descente gratuite. Falaises et murs : infranchissables.
     Échelle : infanterie et généraux uniquement, coût ${R.movement.ladder.cost} (jamais la cavalerie ni les chars). Rivière et barrière : +1.
     Une unité qui n'a encore rien dépensé de sa vitesse peut toujours avancer d'une case, même trop chère.</p>
-    <p>Cliquer un ennemi hors de portée (case orange) : l'unité s'approche puis attaque, en une seule action ; s'il est hors d'atteinte ce tour, elle ne bouge pas.</p>
+    <p>Une unité traverse ses alliés sans pouvoir s'arrêter sur eux. Un ennemi à côté du chemin ne la gêne pas, sauf s'il est en Riposte.</p>
     <h3>Jour et nuit</h3>
     <p>La bataille commence à ${KBRules.formatHour(R.time.startHour)} ; ${st.turnsPerHalfDay} tours par demi-journée. Nuit de ${R.time.nightStartHour}h à ${R.time.dayStartHour}h :
     vision ×${R.night.visionFactor} (min ${R.night.visionMin}), vitesse −${R.night.speedMalus}, attaque ${R.night.attackMod.cac} au corps à corps et ${R.night.attackMod.tir} au tir,
-    la posture Repos (et Défense de combat) récupère davantage de moral et de vitalité.</p>
+    la posture Repos (et Défense de combat) récupère davantage de moral et d'hommes.</p>
     <h3>Embuscades</h3>
     <p>Une unité en forêt ou dans un bâtiment est invisible pour l'ennemi, même dans sa vision, sauf si une unité ennemie lui est adjacente,
     si un espion ennemi est à ${R.concealment.spyDistance} cases ou moins, ou si elle a attaqué (révélée jusqu'à la fin de son prochain tour).
-    Un déplacement qui bute sur une unité cachée s'arrête net (plus de vitesse ce tour).</p>
+    Découverte sur le chemin d'une unité, elle devient un ennemi visible : la suite dépend de la posture de celle qui avance.</p>
     <h3>Duels de généraux</h3>
-    <p>Un général qui attaque un général au corps à corps provoque un duel : ${R.duel.maxRounds} passes, chacun lance D20 + Force ; le plus haut frappe
-    (Puissance + écart − armure × ${R.duel.armorFactor}). Le vaincu (sauf s'il meurt) perd ${Math.round(R.duel.loserMoraleShock * 100)} % du moral de son armée et reste sonné un tour ;
-    les unités du vainqueur à ${R.duel.boostRadius} cases gagnent ${Math.round(R.duel.winnerMoraleBoost * 100)} % de moral.</p>
+    <p>Un général touche toujours : hommes tués = Force × (Force + D20) ÷ 2, réduits par l'armure de la cible ; moral perdu = Charisme × (Charisme + D20) ÷ 2.
+    Un général qui attaque un général au corps à corps provoque un duel à mort : ils frappent chacun leur tour, l'attaquant d'abord.
+    Les unités du vainqueur à ${R.duel.boostRadius} cases ou moins gagnent ${Math.round(R.duel.winnerMoraleBoost * 100)} % de moral.</p>
     <p>Une armée qui perd son général est éliminée : ses unités perdent tout leur moral maximum et fuient. Un autre général qui réussit à les motiver les rallie et en prend le contrôle.</p>
     <h3>Objectifs et victoire</h3>
     <p>Finir son tour sur un objectif le capture ; chaque objectif tenu rapporte ses points au début de chaque tour.
     Victoire : dernier général en vie${st.victoryMode === 'capture' ? `, ou ${st.victoryPoints} points (mode capture)` : st.maxTurns ? `, ou armée la plus forte après ${st.maxTurns} tours (mode annihilation)` : ''}.</p>
-    <h3>Tour de jeu</h3>
-    <p>Le tour se termine automatiquement quand plus aucune unité ne peut agir.${st.turnTimer ? ` Minuteur : ${st.turnTimer} s par tour.` : ''}</p>
     <p class="text-muted" style="font-size:0.85em">Règles complètes : docs/regles.md</p>`;
   o.style.display = 'flex';
 }
@@ -1729,7 +1751,7 @@ function historyCard(log, round, idx, id, attackerColor, targetColor) {
     const max = u?.maxVitality || (left != null ? left + (lost || 0) : 0);
     if (!max || left == null) return '';
     const after = Math.max(0, Math.min(100, left / max * 100)), before = Math.max(after, Math.min(100, (left + (lost || 0)) / max * 100));
-    return `<span class="hc-bar" title="${left} / ${max} vitalité"><i class="hc-left" style="width:${after}%"></i><i class="hc-lost" style="left:${after}%;width:${before - after}%"></i></span>`;
+    return `<span class="hc-bar" title="${left} / ${max} ${log.duel || u?.isGeneral ? 'vitalité' : 'hommes'}"><i class="hc-left" style="width:${after}%"></i><i class="hc-lost" style="left:${after}%;width:${before - after}%"></i></span>`;
   };
   const kind = log.duel ? 'Duel' : log.trample ? 'Piétinement' : log.ranged ? 'Tir' : 'Corps à corps';
   const icon = log.duel ? '⚔' : log.ranged ? '➶' : '⚔';
@@ -1738,17 +1760,17 @@ function historyCard(log, round, idx, id, attackerColor, targetColor) {
   if (log.duel) {
     const d = log.duel;
     const won = d.winnerId === log.attackerId ? log.attackerName : d.winnerId ? log.targetName : null;
-    lines.push(`<div class="hc-line">${d.rounds.length} passe${d.rounds.length > 1 ? 's' : ''} · ${won ? `<b>${e(won)}</b> l'emporte` : 'égalité'}${d.stunned ? ' · le vaincu est sonné' : ''}</div>`);
+    lines.push(`<div class="hc-line">${d.rounds.length} coup${d.rounds.length > 1 ? 's' : ''} · <b>${e(won || '?')}</b> l'emporte</div>`);
   } else if (b.NGOAtt != null && b.generalD20 == null) {
     lines.push(`<div class="hc-line">${b.attReussite} coup${b.attReussite > 1 ? 's' : ''} porté${b.attReussite > 1 ? 's' : ''} sur ${b.NGOAtt} (il fallait ${b.attackEff} ou moins au d20)</div>`);
   }
-  const loss = (vit, mor) => [vit ? `<b class="hc-vit">−${vit} vitalité</b>` : '', mor ? `<b class="hc-mor">−${mor} moral</b>` : ''].filter(Boolean).join(' · ') || '<span class="hc-none">aucune perte</span>';
+  const loss = (vit, mor, id) => [vit ? `<b class="hc-vit">−${vit} ${log.duel || known(id)?.isGeneral ? 'vitalité' : 'hommes'}</b>` : '', mor ? `<b class="hc-mor">−${mor} moral</b>` : ''].filter(Boolean).join(' · ') || '<span class="hc-none">aucune perte</span>';
   const tVit = log.dmgReceived ?? log.dmgInflicted ?? 0;
-  const defLabel = { counter: 'riposte', absorb: 'encaisse (dégâts ÷ 2)', rien: 'ne se défend pas', none: 'ne se défend pas' }[log.defenseChoice];
-  lines.push(`<div class="hc-side"><span class="hc-lbl">${e(log.targetName || '?')}</span>${loss(tVit, log.moralDmg)}${bar(log.targetVitalityLeft, tVit, log.targetId)}</div>`);
+  const defLabel = { counter: 'se défend', rien: 'ne se défend pas', none: 'ne se défend pas' }[log.defenseChoice];
+  lines.push(`<div class="hc-side"><span class="hc-lbl">${e(log.targetName || '?')}</span>${loss(tVit, log.moralDmg, log.targetId)}${bar(log.targetVitalityLeft, tVit, log.targetId)}</div>`);
   if (!log.duel && defLabel && !log.ranged) lines.push(`<div class="hc-line hc-def">La cible ${defLabel}</div>`);
   if (log.counterDmgReceived || log.counterMoralDmg || (log.duel && log.counterDmgReceived != null)) {
-    lines.push(`<div class="hc-side"><span class="hc-lbl">${e(log.attackerName || '?')}</span>${loss(log.counterDmgReceived, log.counterMoralDmg)}${bar(log.attackerVitalityLeft, log.counterDmgReceived, log.attackerId)}</div>`);
+    lines.push(`<div class="hc-side"><span class="hc-lbl">${e(log.attackerName || '?')}</span>${loss(log.counterDmgReceived, log.counterMoralDmg, log.attackerId)}${bar(log.attackerVitalityLeft, log.counterDmgReceived, log.attackerId)}</div>`);
   }
   const tags = [];
   if (b.angleName) tags.push(b.angleName === 'dos' ? 'de dos' : 'de flanc');
@@ -1771,8 +1793,8 @@ function formatHistoryEntry({ log, round, idx = null }) {
   const id = `h${historyCounter++}`;
   const b = log.breakdown || {};
   const hit = log.hit;
-  const defLabels = { rien: 'Aucune défense', none: 'Aucune défense', counter: 'Contre-attaque', absorb: 'Encaissement' };
-  const stanceNames2 = { marche: 'Marche', combat: 'Combat', charge: 'Charge', repos: 'Repos', defense_combat: 'Déf. combat', defense_distance: 'Déf. distance' };
+  const defLabels = { rien: 'Aucune défense', none: 'Aucune défense', counter: 'Test de défense' };
+  const stanceNames2 = { marche: 'Marche', combat: 'Combat', charge: 'Charge', repos: 'Repos', defense_combat: 'Déf. combat', defense_distance: 'Déf. distance', riposte: 'Riposte' };
   const terrainNames = { plain: 'Plaines', forest: 'Forêt', river: 'Rivière', road: 'Route', building: 'Bâtiment', bridge: 'Pont' };
   const aSt = stanceNames2[b.attackerStance] || b.attackerStance || '—';
   const dSt = stanceNames2[b.defenderStance] || b.defenderStance || '—';
@@ -1790,51 +1812,52 @@ function formatHistoryEntry({ log, round, idx = null }) {
   const pct = (x) => x == null ? '—' : `${Math.round(x * 100)} %`;
   const general = b.generalD20 != null;
   const generalDef = b.generalD20Def != null;
+  const generalTgt = b.defenderCharisma != null;
 
   if (log.duel) {
     const nm = (uid) => (uid === log.attackerId ? log.attackerName : log.targetName) || '?';
-    const rows = (log.duel.rounds || []).map((r, i) => row(`Passe ${i + 1} : ${r.attackerRoll} contre ${r.defenderRoll}`, r.attacker ? `${escapeHtml(nm(r.attacker))} frappe <b>−${r.dmg}</b>` : 'égalité')).join('');
-    return `<div class="history-entry">${header}<div class="h-detail" id="${id}" style="display:none"><table class="h-table"><tbody><tr class="h-section"><td colspan="2">DUEL (D20 + FORCE)</td></tr>${rows}</tbody></table></div></div>`;
+    const rows = (log.duel.rounds || []).map((r, i) => row(`Coup ${i + 1} : D20 = ${r.d20}`, `${escapeHtml(nm(r.attacker))} frappe <b>−${r.dmg}</b> (reste ${r.left})`)).join('');
+    return `<div class="history-entry">${header}<div class="h-detail" id="${id}" style="display:none"><table class="h-table"><tbody><tr class="h-section"><td colspan="2">DUEL À MORT</td></tr>${rows}</tbody></table></div></div>`;
   }
   let table = `<div class="h-detail" id="${id}" style="display:none"><table class="h-table"><tbody>
     <tr class="h-section"><td colspan="2">ATTAQUE</td></tr>`;
   if (general) {
-    table += row('Force − d20 + 80', `${b.attackBase} − ${b.generalD20} + 80 = <b>${b.generalAttValue}</b>`, 'h-hit-row');
+    table += row('Force × (Force + d20) ÷ 2', `d20 = ${b.generalD20} → <b>${Math.round(b.generalAttValue)}</b>`, 'h-hit-row');
   } else {
-    table += row('Dés (1 par 5 de vitalité)', b.NGOAtt);
+    table += row('Go (5 hommes, 1 dé chacun)', b.NGOAtt);
     table += row('Attaque effective', `${b.attackBase} → <b>${b.attackEff}</b>`);
-    table += modRow('Modificateurs', [b.modAngle, b.angleName === 'dos' ? 'de dos' : 'de flanc'], [b.modAtkStance, aSt], [b.modAtkTerrain, aTe], [b.modEsquive, 'esquive'], [b.modHauteur, 'hauteur'], [b.modNuit, 'nuit'], [b.extraAttack, 'charge']);
+    table += modRow('Modificateurs', [b.modAngle, b.angleName === 'dos' ? 'de dos' : 'de flanc'], [b.modAtkStance, aSt], [b.modAtkTerrain, aTe], [b.modEsquive, 'esquive'], [b.modHauteur, 'hauteur'], [b.modNuit, 'nuit']);
     table += row('Réussites (d20 ≤ attaque)', `<b>${b.attReussite} / ${b.NGOAtt}</b>`, hit ? 'h-hit-row' : 'h-miss-row');
   }
   table += `<tr class="h-section"><td colspan="2">DÉGÂTS</td></tr>`;
-  table += row('Puissance', general ? `${b.basePowerAtt} (÷5, ÷2)` : `${b.basePowerAtt} → <b>${b.effectivePowerAtt}</b>`);
-  if (!general) table += modRow('Modificateurs puissance', [b.lancierBonus, 'lanciers'], [b.modPwrAtt, aSt], [b.modAngle, 'angle'], [b.extraPower, 'charge']);
+  if (!general) table += row('Puissance', `${b.basePowerAtt} → <b>${b.effectivePowerAtt}</b>`);
+  if (!general) table += modRow('Modificateurs puissance', [b.lancierBonus, 'lanciers'], [b.modPwrAtt, aSt], [b.modAngle, 'angle'], [b.extraPower, 'élan']);
   table += row('Armure défenseur', `${b.baseArmorDef} → <b>${b.effectiveArmorDef}</b>`);
   table += modRow('Modificateurs armure', [b.modArmorDefAngle, 'angle'], [b.modArmorDefStance, dSt], [b.modArmorDefTerrain, dTe], [b.phalangeBonus, 'phalange'], [b.lancierRangedBonus, 'lanciers']);
   table += row('Ratio d\'armure', `${pct(b.ratARDef)} (dés ${b.NGODef} × armure)`);
-  table += row('Vitalité perdue', `<b>${log.dmgReceived ?? 0}</b>${log.defenseChoice === 'absorb' ? ' (÷2)' : ''}`, 'h-hit-row');
-  table += row('Vitalité restante cible', log.targetVitalityLeft ?? '—');
+  table += row(generalTgt ? 'Vitalité perdue' : 'Hommes perdus', `<b>${log.dmgReceived ?? 0}</b>`, 'h-hit-row');
+  table += row(generalTgt ? 'Vitalité restante cible' : 'Hommes restants cible', log.targetVitalityLeft ?? '—');
   table += `<tr class="h-section"><td colspan="2">MORAL</td></tr>`;
-  table += row('Intimidation effective', b.effectiveIntimidation);
-  table += modRow('Modificateurs', [b.modIntimAtt, aSt], [b.modCourageDef, 'courage'], [b.modAngle, 'angle']);
+  table += general ? row('Charisme × (Charisme + d20) ÷ 2', b.attackerCharisma) : row('Intimidation effective', b.effectiveIntimidation);
+  if (!general) table += modRow('Modificateurs', [b.modIntimAtt, aSt], [b.modCourageDef, 'courage'], [b.modAngle, 'angle']);
   table += row('Moral perdu', log.moralDmg ?? 0);
   if (log.targetMoraleLeft != null) table += row('Moral restant cible', log.targetMoraleLeft);
 
-  if (log.defenseChoice === 'counter' || log.defenseChoice === 'absorb') {
-    table += `<tr class="h-section"><td colspan="2">DÉFENSE — ${defLabels[log.defenseChoice]}</td></tr>`;
+  if (log.defenseChoice === 'counter') {
+    table += `<tr class="h-section"><td colspan="2">TEST DE DÉFENSE</td></tr>`;
     if (generalDef) {
-      table += row('Force − d20 + 80', `${b.defBase} − ${b.generalD20Def} + 80 = <b>${b.generalAttValueDef}</b>`);
+      table += row('Force × (Force + d20) ÷ 2', `d20 = ${b.generalD20Def} → <b>${Math.round(b.generalAttValueDef)}</b>`);
     } else {
       table += row('Dés', b.NGODef);
       table += row('Défense effective', `${b.defBase} → <b>${b.defEff}</b>`);
       table += modRow('Modificateurs', [b.modDefAngle, 'angle'], [b.modDefStance, dSt], [b.modDefTerrain, dTe], [b.modPrecision, 'précision'], [b.modHauteurDef, 'hauteur']);
       table += row('Réussites', `<b>${b.defReussite ?? 0} / ${b.NGODef}</b>`, log.defenseSuccess ? 'h-hit-row' : 'h-miss-row');
-      table += row('Puissance riposte', `${b.basePowerDef} → <b>${b.effectivePowerDef}</b>`);
+      table += row('Puissance', `${b.basePowerDef} → <b>${b.effectivePowerDef}</b>`);
     }
     table += row('Armure attaquant', `${b.baseArmorAtt} → <b>${b.effectiveArmorAtt}</b> · ratio ${pct(b.ratARAtt)}`);
     if (log.counterDmgReceived > 0) {
-      table += row('Vitalité perdue (attaquant)', `<b>${log.counterDmgReceived}</b>`, 'h-hit-row');
-      table += row('Vitalité restante atq.', log.attackerVitalityLeft ?? '—');
+      table += row(general ? 'Vitalité perdue (attaquant)' : 'Hommes perdus (attaquant)', `<b>${log.counterDmgReceived}</b>`, 'h-hit-row');
+      table += row(general ? 'Vitalité restante atq.' : 'Hommes restants atq.', log.attackerVitalityLeft ?? '—');
     }
     if (log.counterMoralDmg > 0) table += row('Moral perdu (attaquant)', log.counterMoralDmg);
   } else if (log.defenseChoice) {
@@ -1878,6 +1901,7 @@ function renderStancePanel(unit) {
   panel.style.display = 'block';
   listEl.innerHTML = '';
   for (const s of stanceList) {
+    if (s === 'riposte') continue; // simultaneous turns only
     const btn = document.createElement('button');
     btn.className = 'stance-btn' + (unit.stance === s ? ' active' : '');
     const icon = stanceIcons[s];
@@ -1954,7 +1978,7 @@ function buildTerrainTooltip(terrainType) {
   const cost = KBRules.RULES.movement.terrainCost[terrainType] ?? 1;
   const perTurn = (v) => (v > 0 ? '+' : '−') + Math.abs(v);
   return bonusTip({ title: t.name, kicker: 'Terrain', marker: `<i class="tt2-mark terrain t-${escapeHtml(terrainType)}"></i>`, data: t,
-    single: [["Coût d'entrée", 0, null, `${fmtSpeed(cost)} vitesse`], ['Armure / tour', t.armure_tour, perTurn], ['Moral / tour', t.moral_tour, perTurn], ['Vitalité / tour', t.vitalite_tour, perTurn]],
+    single: [["Coût d'entrée", 0, null, `${fmtSpeed(cost)} vitesse`], ['Armure / tour', t.armure_tour, perTurn], ['Moral / tour', t.moral_tour, perTurn], ['Hommes / tour', t.vitalite_tour, perTurn]],
     notes: [KBRules.RULES.concealment && KBRules.RULES.concealment.terrains.includes(terrainType) ? 'Couvert : les unités qui s\'y trouvent sont cachées tant qu\'on ne les approche pas.' : ''] });
 }
 
@@ -1996,11 +2020,11 @@ function buildStanceTooltip(stanceId) {
   if (!st) return '';
   const sty = window.stanceStyle ? window.stanceStyle(stanceId) : null;
   const marker = sty ? `<i class="tt2-mark" style="background:${sty.c}">${sty.svg || ''}</i>` : '';
-  const react = window.stanceReactionText ? window.stanceReactionText(stanceId) : '';
+  const rule = stanceRuleText(stanceId);
   const perTurn = (v) => (v > 0 ? '+' : '−') + Math.abs(v);
   return bonusTip({ title: STANCE_FULL_NAMES[stanceId] || stanceNames[stanceId] || stanceId, kicker: 'Posture', marker, data: st,
-    single: [['Vitesse', st.vitesse], ['Armure / tour', st.armure_tour, perTurn], ['Moral / tour', st.moral_tour, perTurn], ['Vitalité / tour', st.vitalite_tour, perTurn]],
-    notes: [react ? `↩︎ Si attaquée : <b>${escapeHtml(react)}</b>` : ''] });
+    single: [['Vitesse', st.vitesse], ['Armure / tour', st.armure_tour, perTurn], ['Moral / tour', st.moral_tour, perTurn], ['Hommes / tour', st.vitalite_tour, perTurn]],
+    notes: [rule ? escapeHtml(rule) : ''] });
 }
 
 // anchor: an element the card stands right above (stance bar buttons), instead of following the mouse
@@ -2101,11 +2125,10 @@ function showCombatResult(log) {
     const name = (id) => (id === log.attackerId ? log.attackerName : id === log.targetId ? log.targetName : 'Unité inconnue');
     let html = `<b>Duel : ${escapeHtml(log.attackerName)} contre ${escapeHtml(log.targetName)}</b><br>`;
     log.duel.rounds.forEach((rd, i) => {
-      html += `Passe ${i + 1} : ${rd.attackerRoll} contre ${rd.defenderRoll} → ${rd.attacker ? `${escapeHtml(name(rd.attacker))} frappe (${rd.dmg})` : 'parade'}<br>`;
+      if (i >= log.duel.rounds.length - 4) html += `${escapeHtml(name(rd.attacker))} frappe : −${rd.dmg} (reste ${rd.left})<br>`;
     });
-    html += log.duel.winnerId ? `<b style="color:#ffd700">${escapeHtml(name(log.duel.winnerId))} remporte le duel !</b>` : '<b>Duel indécis</b>';
+    html += `<b style="color:#ffd700">${escapeHtml(name(log.duel.winnerId))} remporte le duel !</b>`;
     if (log.generalKilled) html += `<br><span style="color:#f84">${escapeHtml(log.eliminatedPlayer || '')} perd son général !</span>`;
-    else if (log.duel.stunned) html += `<br><span style="color:#e0a060">Le vaincu est sonné, son armée vacille.</span>`;
     el.innerHTML = html;
     el.style.display = 'block';
     clearTimeout(window._combatResultTimer);
@@ -2114,16 +2137,16 @@ function showCombatResult(log) {
   }
   let html = `<b>${log.attackerName}</b> attaque <b>${log.targetName}</b><br>`;
   const bk = log.breakdown || {};
-  const roll = bk.generalD20 != null ? `Force − d20 (${bk.generalD20}) + 80 = ${bk.generalAttValue}` : bk.NGOAtt != null ? `${bk.attReussite} réussites / ${bk.NGOAtt} dés` : '';
+  const roll = bk.generalD20 != null ? `Force × (Force + d20) ÷ 2, d20 = ${bk.generalD20}` : bk.NGOAtt != null ? `${bk.attReussite} réussites / ${bk.NGOAtt} dés` : '';
   html += `Attaque${roll ? ` : ${roll}` : ''} → ${log.hit ? '<span style="color:#4f4">TOUCHÉ</span>' : '<span style="color:#f44">RATÉ</span>'}<br>`;
   if (log.hit) {
-    html += `Vitalité −<b>${log.dmgReceived}</b>${bk.ratARDef != null ? ` (armure : ${Math.round(bk.ratARDef * 100)} % passent)` : ''}<br>`;
+    html += `${bk.defenderCharisma != null ? 'Vitalité' : 'Hommes'} −<b>${log.dmgReceived}</b>${bk.ratARDef != null ? ` (armure : ${Math.round(bk.ratARDef * 100)} % passent)` : ''}<br>`;
     html += `Moral −${log.moralDmg}<br>`;
   }
   if (log.defenseChoice && log.defenseChoice !== 'rien') {
-    html += `Défense (${log.defenseChoice}) : ${log.defenseSuccess ? '<span style="color:#4f4">SUCCÈS</span>' : '<span style="color:#f44">ÉCHEC</span>'}`;
+    html += `Test de défense : ${log.defenseSuccess ? '<span style="color:#4f4">SUCCÈS</span>' : '<span style="color:#f44">ÉCHEC</span>'}`;
     if (log.defenseSuccess && log.counterDmgReceived > 0) {
-      html += ` → contre-attaque <b>${log.counterDmgReceived}</b> dégâts`;
+      html += ` → <b>${log.counterDmgReceived}</b> dégâts sur l'attaquant`;
     }
     html += '<br>';
   }
@@ -2144,18 +2167,13 @@ function showDefenseRequest(data) {
   overlay.style.display = 'flex';
   overlay.dataset.attackId = data.attackId;
   overlay.dataset.roomCode = data.roomCode;
-  // Ranged attack: only phalange can absorb, nobody can counter
   const btnCounter = document.getElementById('btn-defense-counter');
-  const btnAbsorb = document.getElementById('btn-defense-absorb');
   if (Array.isArray(data.options)) {
     if (btnCounter) btnCounter.style.display = data.options.includes('counter') ? '' : 'none';
-    if (btnAbsorb) btnAbsorb.style.display = data.options.includes('absorb') ? '' : 'none';
   } else if (data.isRanged) {
     if (btnCounter) btnCounter.style.display = 'none';
-    if (btnAbsorb) btnAbsorb.style.display = data.targetTypeId === 'phalange' ? '' : 'none';
   } else {
     if (btnCounter) btnCounter.style.display = '';
-    if (btnAbsorb) btnAbsorb.style.display = '';
   }
   // Countdown
   let t = data.seconds || 20;
@@ -2616,7 +2634,7 @@ window.gameBridge = {
   stanceSteps(unit) { return window.KBSim && KBSim.active() && KBSim.stanceSteps ? KBSim.stanceSteps(unit) : null; },
   simOrderOf(unit) { return window.KBSim && KBSim.orderOf ? KBSim.orderOf(unit) : null; },
   orientCosts() { return { facing: 0, stance: window.KBSim && KBSim.active() ? 0 : KBRules.RULES.sequential.stanceCost }; },
-  stanceChoices() { return stanceList.map((id) => { const st = stanceStyle(id); return { id, svg: st.svg, color: st.c, name: st.name }; }); },
+  stanceChoices() { return stanceList.filter((id) => id !== 'riposte' || (window.KBSim && KBSim.active())).map((id) => { const st = stanceStyle(id); return { id, svg: st.svg, color: st.c, name: st.name }; }); },
   stanceIconSvg(id, size, color) { return stanceIconSvg(id, size, color); },
   // Path preview through the waypoints: { path (origin included), costs (cumulative), cost } or null
   pathTo(unit, tq, tr) {

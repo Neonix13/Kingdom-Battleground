@@ -122,7 +122,7 @@ body.hud-d #hud-root { display: block; }
 .hud-card .stat b.up { color: #1d7a2a; }
 .hud-card .stat b.down { color: var(--hud-red); }
 .hud-card .stat.inv { background: #000; color: #fff; }
-.hud-stancebar { position: absolute; left: max(calc(50% - 186px), 890px); bottom: 26px; display: flex; gap: 8px; transform: rotate(-1deg); }
+.hud-stancebar { position: absolute; left: max(calc(50% - 234px), 668px); bottom: 26px; display: flex; gap: 8px; transform: rotate(-1deg); }
 .hud-stancebar[hidden] { display: none; }
 .hud-stancebar .sb-key { position: relative; width: 56px; height: 62px; padding: 6px 2px 4px; display: flex; flex-direction: column; align-items: center; justify-content: space-between; background: #fff; color: #000; border: 3px solid #000; box-shadow: 3px 3px 0 #000; cursor: pointer; font: 900 9.5px var(--hud-body, sans-serif); letter-spacing: .2px; transition: transform .08s; }
 .hud-stancebar .sb-key:hover:not(:disabled) { transform: translateY(-3px); box-shadow: 3px 6px 0 var(--hud-red); }
@@ -710,6 +710,7 @@ body.hud-d #toolbar .tuto-highlight { outline: 3px solid var(--hud-red); outline
 .hud-card .stat b { display: flex; align-items: baseline; gap: 2px; font-size: 18px; line-height: 1.05; }
 .hud-card .stat b small { font: 900 9px var(--hud-body); }
 @media (max-width: 1360px) { .hud-card .pic { width: 116px; } }
+@media (max-width: 1360px) { .hud-stancebar { left: 606px; gap: 6px; } .hud-stancebar .sb-key:not(.sb-gen) { width: 54px; height: 54px; } .hud-stancebar .sb-key:not(.sb-gen) .st-chip { width: 38px; height: 38px; } }
 /* values inside the gauges; stance icon before the name; stats in three pairs */
 .uc-g { grid-template-columns: 62px 1fr; }
 .uc-g .gb, .uc-g.hp .gb { position: relative; height: 17px; }

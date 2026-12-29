@@ -156,13 +156,6 @@
     // Simultaneous mode (game/turns/simultaneous.js, game/rules/resolve.js)
     simultaneous: {
       maxTicks: 40,
-      stanceCost: 0, facingCost: 0,
-      // Defender reaction in place of the defense prompt (rien | counter | absorb); generals: counter
-      stanceReaction: { marche: 'absorb', combat: 'counter', charge: 'counter', defense_combat: 'counter', defense_distance: 'absorb', repos: 'rien' },
-      marchMovingReaction: 'rien',                      // a unit in Marche caught while it moved this turn does not defend
-      charge: { minHexes: 2, attack: 2, power: 3 },     // first melee after >= 2 hexes, with a Charge order or in Charge stance
-      antiCharge: { lancierTypeId: 'lancier', attackMalus: 2 }, // against spearmen the bonus becomes a malus; Def. combat cancels it
-      reactionFireStance: 'defense_distance',           // shooters in this stance fire once at the first enemy entering range
       playback: { tickMs: 350, combatMs: 1300, initiativeMs: 2500, minMs: 1500 },  // estimated playback duration (next planning starts after it)
     },
   };

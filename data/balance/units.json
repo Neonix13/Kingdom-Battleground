@@ -35,7 +35,7 @@
     "speed": 3,
     "range": 1,
     "cost": 600,
-    "bonus": "Si après une attaque du Soldat, une unité ennemie a moins de 10% de sa vitalité, elle est exécutée.",
+    "bonus": "Si après une attaque du Soldat, une unité ennemie a moins de 10% de ses hommes, elle est exécutée.",
     "bonusType": "execute_low_hp",
     "bonusValue": 10
   },

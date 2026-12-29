@@ -984,14 +984,14 @@ function stanceLayout(tpls, stance, key) {
   if (cav) {
     if (stance === 'marche') { const w = blockRows(n, 2); pos = rowsLayout(w, 0.3, 0.42, centred(w, 0.42) - 0.15); bearerAt = { lx: 0, lz: front(pos) + 0.38, yaw: 0 }; }
     else if (stance === 'charge') { const w = wedgeRows(n); pos = rowsLayout(w, 0.3, 0.4, 0.45); bearerAt = { lx: 0, lz: back(pos) - 0.36, yaw: 0 }; }
-    else if (stance === 'defense_combat') { const w = blockRows(n, Math.min(n, 6)); pos = rowsLayout(w, 0.25, 0.42, centred(w, 0.42) + 0.1); bearerAt = { lx: 0, lz: back(pos) - 0.4, yaw: 0 }; }
+    else if (stance === 'defense_combat' || stance === 'riposte') { const w = blockRows(n, Math.min(n, 6)); pos = rowsLayout(w, 0.25, 0.42, centred(w, 0.42) + 0.1); bearerAt = { lx: 0, lz: back(pos) - 0.4, yaw: 0 }; }
     else if (stance === 'defense_distance') { const w = blockRows(n, Math.ceil(n / 2)); pos = rowsLayout(w, 0.42, 0.44, centred(w, 0.44), { stagger: 0.5, jitter: 0.05, seed }); bearerAt = { lx: -0.1, lz: back(pos) - 0.3, yaw: 0 }; }
     else if (stance === 'repos') { const w = blockRows(n, 3); pos = rowsLayout(w, 0.38, 0.4, centred(w, 0.4), { jitter: 0.12, seed }); pos.forEach((p, k) => { p.yaw = ((k * 2.39) % 6.28) - 3.14; }); bearerAt = { lx: 0.05, lz: -0.02, yaw: 0.8 }; }
     else return out;
   } else {
     if (stance === 'marche') { const w = blockRows(n, n > 10 ? 3 : 2); pos = rowsLayout(w, 0.16, 0.17, centred(w, 0.17) - 0.1); bearerAt = { lx: 0, lz: front(pos) + 0.2, yaw: 0 }; }
     else if (stance === 'charge') { const w = wedgeRows(n); pos = rowsLayout(w, 0.16, 0.16, 0.45); bearerAt = { lx: 0, lz: back(pos) - 0.16, yaw: 0 }; }
-    else if (stance === 'defense_combat') {
+    else if (stance === 'defense_combat' || stance === 'riposte') {
       const w = blockRows(n, Math.min(9, Math.ceil(n / 2))); pos = rowsLayout(w, 0.145, 0.15, centred(w, 0.15) + 0.12);
       pos.forEach((p) => { if (p.row === 0) p.sink = 0.045; p.yaw = 0; });
       bearerAt = { lx: 0, lz: back(pos) - 0.2, yaw: 0 };

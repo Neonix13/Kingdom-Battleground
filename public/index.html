@@ -99,13 +99,6 @@
                     <option value="stratege">Stratège — difficile</option>
                   </select>
                 </div>
-                <div class="input-group">
-                  <label for="solo-mode">Mode de tour</label>
-                  <select id="solo-mode">
-                    <option value="simultaneous" selected>Simultané — ordres secrets</option>
-                    <option value="sequential">Tour par tour — chacun son tour</option>
-                  </select>
-                </div>
               </div>
               <div class="input-group">
                 <span class="ld-label" id="solo-general-label">Votre général</span>
@@ -146,8 +139,9 @@
             <section>
               <h3>Le tour</h3>
               <ul>
-                <li><b>Simultané</b> (par défaut) : chacun donne ses ordres en secret, puis ils s'exécutent en même temps, case par case. Toutes vos unités peuvent recevoir un ordre à chaque tour.</li>
-                <li><b>Tour par tour</b> (mode particulier) : chacun son tour, dans l'ordre d'initiative.</li>
+                <li>Chacun donne ses ordres en secret : déplacements, attaques, postures. Toutes vos unités peuvent recevoir un ordre à chaque tour.</li>
+                <li>Les unités jouent ensuite l'une après l'autre, selon leur <b>initiative</b> : Stratégie de leur général, moins la distance avec lui, plus un D20. Gardez vos troupes près de votre général pour agir avant l'ennemi.</li>
+                <li>À la fin du tour, les unités récupèrent du moral, des hommes et de l'armure selon leur posture et le terrain.</li>
                 <li>L'heure avance à chaque tour ; la nuit réduit la vue et la vitesse.</li>
               </ul>
             </section>
@@ -155,13 +149,13 @@
               <h3>Les unités</h3>
               <ul>
                 <li><b>Infanterie</b>, <b>tireurs</b>, <b>cavalerie</b> et <b>chars</b>, plus des unités spéciales (espions, assassins, bâtisseurs) qui ont chacune une capacité.</li>
-                <li>Chaque unité a une <b>posture</b> : Marche, Combat, Charge, Repos, Défense de combat, Défense à distance. Elle change la vitesse, l'attaque, la défense et la réaction quand l'unité est attaquée.</li>
+                <li>Chaque unité a une <b>posture</b> : Marche, Combat, Charge, Repos, Défense de combat, Défense à distance, Riposte. Elle change ses valeurs et sa façon de réagir à un ennemi sur son chemin. En changer coûte 10 de moral, sauf pour passer en Repos.</li>
                 <li>L'<b>orientation</b> compte : une attaque de flanc ou de dos fait plus mal.</li>
               </ul>
             </section>
             <section>
               <h3>Le combat</h3>
-              <p>Une unité lance d'autant plus de dés qu'elle a de vitalité ; chaque réussite inflige des dégâts réduits par l'armure de la cible et fait perdre du moral. Une unité dont le moral passe sous zéro s'enfuit. Le défenseur peut contre-attaquer, encaisser ou ne rien faire. Deux généraux au contact se battent en duel.</p>
+              <p>Une unité lance un dé pour 5 hommes ; chaque réussite tue des hommes, selon l'armure de la cible, et fait perdre du moral. Une unité dont le moral passe sous zéro s'enfuit. Chaque unité attaque une fois et se défend une fois par tour ; après un corps à corps, les deux restent bloquées jusqu'au tour suivant. Deux généraux au contact se battent en duel à mort, et perdre son général élimine le joueur.</p>
             </section>
             <section>
               <h3>Le terrain</h3>
@@ -255,12 +249,6 @@
 
         <fieldset class="ld-set-group">
           <legend><span class="ld-brush" aria-hidden="true">令</span>Déroulement</legend>
-          <div class="ld-set-row ld-set-col">
-            <span class="ld-set-label" id="mode-label">Mode de tour</span>
-            <div class="ld-seg" id="mode-seg" role="radiogroup" aria-labelledby="mode-label"></div>
-            <select id="mode-select" onchange="setMode(this.value)" hidden></select>
-            <p class="ld-set-hint" id="mode-hint"></p>
-          </div>
           <div class="ld-set-row" id="row-turnTimer">
             <label for="set-turnTimer">Minuteur de manche<small>0 = aucun, sinon 15 à 600 s</small></label>
             <div class="ld-stepper">
