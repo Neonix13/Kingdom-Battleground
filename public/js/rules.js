@@ -115,12 +115,13 @@
         combat: [0, 0, 2, 4, 2, 0],
         charge: [2, 2, 4, 4, 4, 2],
         repos: [0, 2, 4, 4, 4, 2],
+        riposte: [0, 0, 2, 4, 2, 0],
         defense_combat: [0, 0, 0, 4, 0, 0],
         defense_distance: [0, 2, 4, 4, 4, 2],
       },
-      // generals: damage = (Force - d20 + base) × Power / powerDivisor × armour ratio / damageDivisor (÷2 more when absorbing);
-      // morale = (Charisma - d20 + base) × Intimidation / moraleDivisor (same d20)
-      general: { base: 80, powerDivisor: 5, damageDivisor: 2, moraleDivisor: 100 },
+      // generals: damage = Force × (Force + d20) / 2 × 100 / (100 + armour × NGO), morale = Charisma × (Charisma + d20) / 2;
+      // a general's armour counts as armorGo NGO whatever his vitality, and does not wear
+      general: { armorGo: 20 },
       archerTypes: ['archer', 'archer_elite'],
     },
     duel: {
@@ -147,6 +148,14 @@
       planningTimer: { min: 0, max: 600, default: 90 },    // simultaneous mode: seconds, 0 = off (else >= 15)
       teamMode: { default: false },                        // players under the same flag (nation) are allies
       attackerBonus: { min: 0, max: 100000, default: 0 },  // maps with sides (siege): extra gold for the attackers
+    },
+    // Turn sequence (docs/refonte-tour.md)
+    turn: {
+      stanceMorale: 10, freeStances: ['repos'],
+      disengageMorale: 20, engagedSpeed: 1,
+      noAttackStances: ['riposte', 'defense_combat'],
+      charge: { perHex: 1, max: 5 },
+      flight: { radius: 10 },
     },
     // Simultaneous mode (game/turns/simultaneous.js, game/rules/resolve.js)
     simultaneous: {

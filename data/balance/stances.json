@@ -142,5 +142,29 @@
     "armure_tour": 0,
     "moral_tour": 0,
     "vitalite_tour": 0
+  },
+  "riposte": {
+    "id": "riposte",
+    "name": "Riposte",
+    "icon": "/icons/riposte.svg",
+    "vitesse": 0,
+    "attack_cac": 0,
+    "attack_tir": 0,
+    "defense_cac": 0,
+    "defense_tir": 0,
+    "puissance_cac": 0,
+    "puissance_tir": 0,
+    "intimidation_cac": 0,
+    "intimidation_tir": 0,
+    "courage_cac": 0,
+    "courage_tir": 0,
+    "esquive_cac": 0,
+    "esquive_tir": 0,
+    "precision_cac": 0,
+    "precision_tir": 0,
+    "armure": 0,
+    "armure_tour": 0,
+    "moral_tour": 0,
+    "vitalite_tour": 0
   }
 }

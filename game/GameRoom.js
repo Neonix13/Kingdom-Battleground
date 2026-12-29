@@ -396,10 +396,8 @@ class GameRoom {
       force: generalData.force,
       strategy: generalData.strategy,
       charisma: generalData.charisma,
-      power: generalData.power != null ? generalData.power : 5,
       armor: generalData.armor,
       maxArmor: generalData.armor,
-      intimidation: generalData.intimidation != null ? generalData.intimidation : Math.floor(generalData.charisma / 2),
       speed: 4,
       range: 1,
       visionRange: generalData.strategy, // 1 hex = 100m
