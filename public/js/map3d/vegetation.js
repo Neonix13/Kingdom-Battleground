@@ -51,8 +51,14 @@ function jitter(geo, amount, seed) {
 
 const lin = (hex) => new THREE.Color(hex);
 
-// 0 = trunk (bark texture), 1 = foliage
-function part(geo, v) {
+// 0 = trunk (bark texture), 1 = solid foliage core, 2 = cut-out leaf card (uv into the card texture)
+const SOLID_UV = { leaf: [0.5, 0.5], fir: [0.1, 0.5] };
+function part(geo, v, uv = SOLID_UV.leaf) {
+  if (!geo.attributes.uv) {
+    const a = new Float32Array(geo.attributes.position.count * 2);
+    for (let i = 0; i < a.length; i += 2) { a[i] = uv[0]; a[i + 1] = uv[1]; }
+    geo.setAttribute('uv', new THREE.BufferAttribute(a, 2));
+  }
   geo.setAttribute('aPart', new THREE.BufferAttribute(new Float32Array(geo.attributes.position.count).fill(v), 1));
   return geo;
 }
@@ -127,7 +133,48 @@ export function treeTextures() {
       ctx.fillStyle = grey(0.15, 0.7); ctx.fillRect(x, y, 6 + rng() * 14, 1.5);
     }
   });
-  _treeTex = { leaves, needles, bark };
+  // Leaf spray: a loose bunch of leaves with an irregular outline (alpha), solid in the middle
+  const leafCard = canvasTex(256, 256, (ctx, S) => {
+    ctx.translate(S / 2, S / 2);
+    const leaf = (x, y, r, a, v) => {
+      ctx.save(); ctx.translate(x, y); ctx.rotate(a);
+      const g = ctx.createLinearGradient(0, -r * 0.5, 0, r * 0.5);
+      g.addColorStop(0, grey(v + 0.12)); g.addColorStop(0.5, grey(v)); g.addColorStop(0.52, grey(v - 0.12)); g.addColorStop(1, grey(v - 0.05));
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.moveTo(-r, 0); ctx.quadraticCurveTo(-r * 0.1, -r * 0.72, r, 0); ctx.quadraticCurveTo(-r * 0.1, r * 0.72, -r, 0); ctx.fill();
+      ctx.restore();
+    };
+    for (let ring = 0; ring < 4; ring++) {
+      const n = [34, 30, 24, 14][ring], R = [0.36, 0.3, 0.2, 0.09][ring] * S;
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2 + rng() * 0.4, d = R * (0.72 + rng() * 0.36);
+        leaf(Math.cos(a) * d, Math.sin(a) * d, S * (0.06 + rng() * 0.035), a + (rng() - 0.5) * 1.5, 0.42 + ring * 0.09 + rng() * 0.22);
+      }
+    }
+  });
+  // Fir branch along +u: a stem with side twigs shrinking toward the tip, hung with needles
+  const firCard = canvasTex(256, 256, (ctx, S) => {
+    ctx.lineCap = 'round';
+    const needleLine = (x0, y0, x1, y1, len, v) => {
+      const L = Math.hypot(x1 - x0, y1 - y0), n = Math.ceil(L / 2.6), a = Math.atan2(y1 - y0, x1 - x0);
+      for (let i = 0; i <= n; i++) {
+        const t = i / n, x = x0 + (x1 - x0) * t, y = y0 + (y1 - y0) * t, l = len * (1 - t * 0.45) * (0.75 + rng() * 0.5);
+        for (const s of [-1, 1]) {
+          const b = a + s * (0.75 + rng() * 0.35);
+          ctx.strokeStyle = grey(v + (rng() - 0.5) * 0.3); ctx.lineWidth = 2.6;
+          ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + Math.cos(b) * l, y + Math.sin(b) * l); ctx.stroke();
+        }
+      }
+    };
+    const m = S / 2;
+    ctx.fillStyle = grey(0.4); ctx.fillRect(0, m - S * 0.2, S * 0.16, S * 0.4);
+    for (let i = 0; i < 11; i++) {
+      const t = i / 11, x = S * (0.03 + t * 0.8), l = S * 0.44 * (1 - t * 0.78);
+      for (const s of [-1, 1]) needleLine(x, m, x + l * 0.62, m + s * l * 0.86, 15, 0.45 + t * 0.2);
+    }
+    needleLine(0, m, S * 0.95, m, 17, 0.68);
+  });
+  _treeTex = { leaves, needles, bark, leafCard, firCard };
   return _treeTex;
 }
 
@@ -150,24 +197,27 @@ uniform vec3 uSunCol;
 }
 
 // Shader patch (patchLit "extra"): bark on trunks, leaf / needle detail and darker clump hollows on foliage.
-// Triplanar in object space so instancing, wind and LOD keep working; fully opaque (no alpha cut-outs).
+// Trunks and foliage cores are triplanar in object space so instancing, wind and LOD keep working; leaf cards are cut out.
 export function treeTexturePatch(kind) {
   const tex = treeTextures();
   return (shader) => {
     if (!tex) return;
     translucency(shader, kind === 'conifer' ? 0.1 : 0.16, 0.35);
     const foliage = kind === 'conifer' ? tex.needles : tex.leaves;
+    shader.uniforms.uCardTex = { value: kind === 'conifer' ? tex.firCard : tex.leafCard };
     shader.uniforms.uFoliageTex = { value: foliage };
     shader.uniforms.uBarkTex = { value: tex.bark };
     const scale = kind === 'conifer' ? 2.1 : kind === 'bush' ? 2.6 : 1.9;
     shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>
 attribute float aPart;
 varying float vPart;
+varying vec2 vCard;
 varying vec3 vObj;
 varying vec3 vObjN;
 varying float vSeed;
 `).replace('#include <begin_vertex>', `#include <begin_vertex>
 vPart = aPart;
+vCard = uv;
 vObj = position;
 vObjN = normal;
 {
@@ -181,7 +231,9 @@ vObjN = normal;
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>
 uniform sampler2D uFoliageTex;
 uniform sampler2D uBarkTex;
+uniform sampler2D uCardTex;
 varying float vPart;
+varying vec2 vCard;
 varying vec3 vObj;
 varying vec3 vObjN;
 varying float vSeed;
@@ -202,8 +254,17 @@ vec3 treeDetail() {
   return d;
 }
 `).replace('#include <color_fragment>', `#include <color_fragment>
-vec3 _td = treeDetail();
-{
+vec3 _td = vec3( 1.0 );
+vec2 _cdx = dFdx( vCard ), _cdy = dFdy( vCard );
+if ( vPart > 1.5 ) {
+  vec4 _ct = textureGrad( uCardTex, vCard, _cdx, _cdy );
+  // far away the averaged alpha drops: the cut-off follows so the crowns keep their fullness
+  float _mip = max( 0.0, 0.5 * log2( max( dot( _cdx, _cdx ), dot( _cdy, _cdy ) ) * 65536.0 ) );
+  if ( _ct.a < 0.5 / ( 1.0 + 0.22 * _mip ) ) discard;
+  diffuseColor.rgb *= 0.5 + 0.95 * _ct.r / max( _ct.a, 0.05 );
+  diffuseColor.rgb *= 0.9 + vSeed * 0.2;
+} else {
+  _td = treeDetail();
   if ( vPart < 0.5 ) diffuseColor.rgb *= 0.4 + _td.x * 1.25;
   else {
     diffuseColor.rgb *= mix( 1.0, 0.55 + _td.x * 0.9, 0.72 );
@@ -214,6 +275,56 @@ vec3 _td = treeDetail();
 }
 `);
   };
+}
+
+// Shadow material of the leaf cards (same cut-out, read from the grey channel)
+const _leafDepth = {};
+export function leafDepthMaterial(kind) {
+  const tex = treeTextures();
+  if (!tex) return undefined;
+  const k = kind === 'conifer' ? 'firCard' : 'leafCard';
+  return (_leafDepth[k] ||= new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, alphaMap: tex[k], alphaTest: 0.16, side: THREE.DoubleSide }));
+}
+
+// Leaf cards: list of { c, n, s, a, col, nor }: quad of half size s centred on c, facing n, turned by a, painted with
+// the function col(point, out) and shaded with the normal function nor(point, out)
+function cardGeometry(cards) {
+  const pos = [], nor = [], col = [], uv = [];
+  const n = new THREE.Vector3(), t = new THREE.Vector3(), b = new THREE.Vector3(), p = new THREE.Vector3(), o = new THREE.Vector3(), c = new THREE.Color();
+  for (const k of cards) {
+    n.copy(k.n).normalize();
+    t.set(Math.abs(n.y) > 0.9 ? 1 : 0, Math.abs(n.y) > 0.9 ? 0 : 1, 0).cross(n).normalize();
+    b.crossVectors(n, t);
+    const ca = Math.cos(k.a), sa = Math.sin(k.a);
+    for (const [u, v] of [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]]) {
+      const x = (u * 2 - 1) * k.s, y = (v * 2 - 1) * k.s;
+      p.copy(k.c).addScaledVector(t, x * ca - y * sa).addScaledVector(b, x * sa + y * ca);
+      pos.push(p.x, p.y, p.z);
+      k.nor(p, o); nor.push(o.x, o.y, o.z);
+      k.col(p, c); col.push(c.r, c.g, c.b);
+      uv.push(u, v);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  return part(g, 2);
+}
+
+// n leaf cards spread over a clump (sphere of radius r around cl), leaning in every direction
+function clumpCards(rng, cl, n, size, col, nor, squash = 1) {
+  const out = [];
+  const a0 = rng() * 6.28;
+  for (let i = 0; i < n; i++) {
+    const y = 1 - ((i + 0.5) / n) * 1.55, r = Math.sqrt(Math.max(0, 1 - y * y)), a = a0 + i * 2.39996;
+    const d = new THREE.Vector3(Math.cos(a) * r, y, Math.sin(a) * r);
+    const c = new THREE.Vector3(cl.x, cl.y, cl.z).addScaledVector(new THREE.Vector3(d.x, d.y * squash, d.z), cl.r * (0.82 + rng() * 0.2));
+    const tilt = new THREE.Vector3(rng() - 0.5, rng() - 0.5, rng() - 0.5).multiplyScalar(1.5);
+    out.push({ c, n: d.add(tilt), s: size * (0.8 + rng() * 0.45), a: rng() * 6.28, col, nor });
+  }
+  return out;
 }
 
 // Tapered, slightly bent trunk with a root flare (indexed while shaping so the normals stay smooth)
@@ -284,7 +395,7 @@ export function makeBroadleafGeometry(variant = 0, lod = 0) {
   const dark = lin(0x1a3313), mid = lin(0x375d25), light = lin(0x678f3e);
   const ext = Math.max(crown.rx, crown.ry);
   clusters.forEach((cl, ci) => {
-    const s = new THREE.IcosahedronGeometry(cl.r, cl.d);
+    const s = new THREE.IcosahedronGeometry(cl.r * 0.86, 0);
     jitter(s, cl.d ? 0.2 : 0.14, 31 + ci + variant * 7 + lod * 3);
     s.translate(cl.x, cl.y, cl.z);
     s.computeVertexNormals();
@@ -303,7 +414,18 @@ export function makeBroadleafGeometry(variant = 0, lod = 0) {
       const ly = (py - cl.y) / cl.r;
       c.multiplyScalar(tint * (0.7 + 0.3 * Math.min(1, Math.max(0, (ly + 0.7) / 1.3))));
     });
+    g.attributes.color.array.forEach((v, i, arr) => { arr[i] = v * 0.62; });
     parts.push(part(g, 1));
+    const cc = new THREE.Vector3(cx, cy - crown.ry * 0.25, cz), cv = new THREE.Vector3(cl.x, cl.y, cl.z), tmp = new THREE.Vector3();
+    parts.push(cardGeometry(clumpCards(rng, cl, lod ? 7 : 9, cl.r * (lod ? 0.85 : 0.7), (p, c) => {
+      const up = (p.y - (cy - crown.ry)) / (2 * crown.ry);
+      const o = Math.min(1, Math.hypot(p.x - cx, (p.y - cy) * 0.7, p.z - cz) / ext);
+      const k = Math.min(1, Math.max(0, up * 0.66 + o * 0.38));
+      if (k < 0.5) c.copy(dark).lerp(mid, k * 2); else c.copy(mid).lerp(light, (k - 0.5) * 2);
+      c.multiplyScalar(tint * (0.72 + 0.34 * Math.min(1, Math.max(0, ((p.y - cl.y) / cl.r + 0.7) / 1.5))));
+    }, (p, n) => {
+      n.subVectors(p, cv).normalize().multiplyScalar(0.55).add(tmp.subVectors(p, cc).normalize()).normalize();
+    })));
   });
   const geo = mergeGeometries(parts);
   geo.computeBoundingSphere();
@@ -380,12 +502,46 @@ function treeFromGltf(root, height) {
   const build = (pick) => {
     const out = [];
     for (const { g } of parts.trunk) out.push(part(paintBark(pick(g, 0.12), height * 0.45), 0));
-    for (const { g } of parts.leaf) out.push(part(paintLeaf(pick === simplified ? clumps(g) : g), 1));
-    const geo = mergeGeometries(out);
+    const far = pick === simplified;
+    for (const { g } of parts.leaf) {
+      const leaf = paintLeaf(far ? clumps(g) : g);
+      out.push(part(leaf, 1), surfaceCards(leaf, far ? 60 : 210, ext * (far ? 0.3 : 0.2), lc));
+    }
+    const geo = mergeGeometries(out.map((g) => (g.index ? g.toNonIndexed() : g)));
     geo.computeBoundingSphere();
     return geo;
   };
   return { geo: build((g) => g), lod: build(simplified), trunkRadius: (Math.max(bx1 - bx0, bz1 - bz0) / 2) * k };
+}
+
+// Leaf cards scattered over a painted foliage mesh (area-weighted), which keeps the outline of the modelled crown
+function surfaceCards(g, n, size, centre) {
+  const rng = makeRng(911);
+  const pos = g.attributes.position, col = g.attributes.color, ix = g.index ? g.index.array : null, T = (ix ? ix.length : pos.count) / 3;
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), e = new THREE.Vector3(), f = new THREE.Vector3();
+  const at = (t, k) => (ix ? ix[t * 3 + k] : t * 3 + k);
+  const cum = [];
+  let sum = 0;
+  for (let t = 0; t < T; t++) {
+    a.fromBufferAttribute(pos, at(t, 0)); b.fromBufferAttribute(pos, at(t, 1)); c.fromBufferAttribute(pos, at(t, 2));
+    sum += e.subVectors(b, a).cross(f.subVectors(c, a)).length();
+    cum.push(sum);
+  }
+  const cards = [];
+  for (let i = 0; i < n; i++) {
+    const want = ((i + rng()) / n) * sum;
+    let lo = 0, hi = T - 1;
+    while (lo < hi) { const m = (lo + hi) >> 1; if (cum[m] < want) lo = m + 1; else hi = m; }
+    a.fromBufferAttribute(pos, at(lo, 0)); b.fromBufferAttribute(pos, at(lo, 1)); c.fromBufferAttribute(pos, at(lo, 2));
+    const p = a.clone().add(b).add(c).multiplyScalar(1 / 3);
+    const fn = e.subVectors(b, a).cross(f.subVectors(c, a)).normalize().clone();
+    const vi = at(lo, 0), cc = new THREE.Color(col.getX(vi), col.getY(vi), col.getZ(vi)).multiplyScalar(1.1);
+    cards.push({
+      c: p, n: fn.clone().add(new THREE.Vector3(rng() - 0.5, rng() - 0.5, rng() - 0.5)), s: size * (0.75 + rng() * 0.5), a: rng() * 6.28,
+      col: (q, out) => out.copy(cc), nor: (q, out) => out.subVectors(q, centre).normalize().multiplyScalar(0.8).add(fn).normalize(),
+    });
+  }
+  return cardGeometry(cards);
 }
 
 // Foliage far away: each leaf clump (connected piece of the mesh) becomes one low-poly ellipsoid of the same extent
@@ -428,74 +584,62 @@ function simplified(g, keep) {
   return s;
 }
 
-// Conifer: stacked star-shaped tiers that droop at the tips and taper toward the top, each with a shallow
-// underside so the tree stays opaque from low angles; tips lighter, core and undersides darker.
+// Conifer: whorls of drooping fir branches (cut-out cards) around a dark cone that keeps the tree opaque; tips lighter.
 export function makeConiferGeometry(variant = 0, lod = 0) {
   const rng = makeRng(203 + variant * 41 + lod * 7);
   const parts = [];
   const spec = variant === 0
-    ? { n: lod ? 3 : 6, y0: 0.16, top: 1.2, r: 0.42, h: 0.36, droop: 0.07, trunk: 0.5 }
-    : { n: lod ? 3 : 5, y0: 0.3, top: 1.28, r: 0.34, h: 0.34, droop: 0.11, trunk: 0.62 };
+    ? { n: lod ? 6 : 11, y0: 0.2, top: 1.2, r: 0.4, droop: 0.3, trunk: 0.5 }
+    : { n: lod ? 6 : 10, y0: 0.32, top: 1.28, r: 0.32, droop: 0.4, trunk: 0.62 };
   const bx = (rng() - 0.5) * 0.04, bz = (rng() - 0.5) * 0.04;
-  parts.push(part(paintBark(trunkGeometry(spec.trunk, 0.048, 0.02, lod ? 4 : 5, bx, bz, lod ? 1 : 2), spec.trunk), 0));
-  const K = lod ? 5 : 7;
-  const dark = lin(0x16301a), mid = lin(0x2a4f2a), light = lin(0x5e8a46);
-  for (let k = 0; k < spec.n; k++) {
-    const u = spec.n === 1 ? 0 : k / (spec.n - 1);
-    const r = spec.r * (1 - u * 0.8) * (0.92 + rng() * 0.16);
-    const h = spec.h * (1 - u * 0.4);
-    const yb = spec.y0 + u * (spec.top - h - spec.y0);
-    const apex = yb + h;
-    const ox = bx * Math.min(1, yb / spec.trunk) ** 2, oz = bz * Math.min(1, yb / spec.trunk) ** 2;
-    const rot = rng() * Math.PI;
-    const full = !lod && k < 3; // lower tiers: curved profile; upper tiers: plain stars (all closed underneath: shadows, low views)
-    const verts = [[ox, apex, oz]];
-    const ring = [], midRing = [];
-    for (let j = 0; j < 2 * K; j++) {
-      const a = rot + (j * Math.PI) / K + (rng() - 0.5) * 0.12;
-      const tip = j % 2 === 0;
-      const rr = r * (tip ? 0.95 + rng() * 0.15 : 0.6 + rng() * 0.1);
-      const dy = tip ? spec.droop * (0.8 + rng() * 0.5) * (1 - u * 0.4) : spec.droop * 0.25;
-      ring.push([ox + Math.cos(a) * rr, yb - dy, oz + Math.sin(a) * rr]);
-      if (full) {
-        const mr = rr * 0.52;
-        const lineY = apex - 0.52 * (apex - (yb - dy));
-        midRing.push([ox + Math.cos(a) * mr, lineY + h * 0.1, oz + Math.sin(a) * mr]);
-      }
-    }
-    const idx = [];
-    const M = 2 * K;
-    const midBase = 1, outBase = full ? 1 + M : 1;
-    if (full) verts.push(...midRing);
-    verts.push(...ring);
-    const under = verts.length;
-    verts.push([ox, yb + h * 0.12, oz]);
-    for (let j = 0; j < M; j++) {
-      const j2 = (j + 1) % M;
-      if (!full) idx.push(0, outBase + j2, outBase + j);
-      else {
-        idx.push(0, midBase + j2, midBase + j);
-        idx.push(midBase + j, midBase + j2, outBase + j2, midBase + j, outBase + j2, outBase + j);
-      }
-      idx.push(under, outBase + j, outBase + j2);
-    }
-    const g0 = new THREE.BufferGeometry();
-    g0.setAttribute('position', new THREE.Float32BufferAttribute(verts.flat(), 3));
-    g0.setIndex(idx);
-    g0.computeVertexNormals();
-    spherizeNormals(g0, ox, yb - h * 0.2, oz, 0.35);
-    const g = strip(g0);
-    const tint = 0.92 + rng() * 0.16;
-    paint(g, (px, py, pz, c) => {
-      const rf = Math.min(1, Math.hypot(px - ox, pz - oz) / Math.max(r, 1e-3));
-      const underside = py < yb + h * 0.13 && rf < 0.92;
-      const t = Math.min(1, 0.1 + rf * 0.55 + u * 0.35 + (py - yb) / h * 0.15);
-      if (t < 0.5) c.copy(dark).lerp(mid, t * 2); else c.copy(mid).lerp(light, (t - 0.5) * 2);
-      if (underside) c.copy(dark).multiplyScalar(0.7);
-      c.multiplyScalar(tint);
-    });
-    parts.push(part(g, 1));
+  parts.push(part(paintBark(trunkGeometry(spec.trunk, 0.048, 0.02, lod ? 4 : 5, bx, bz, lod ? 1 : 2), spec.trunk), 0, SOLID_UV.fir));
+  const dark = lin(0x14301f), mid = lin(0x2c5533), light = lin(0x6b9650);
+  {
+    const h = spec.top - spec.y0;
+    const g0 = new THREE.CylinderGeometry(0.008, spec.r * 0.62, h, lod ? 5 : 7, 1, false);
+    g0.translate(bx, spec.y0 + h / 2, bz);
+    parts.push(part(paint(strip(g0), (x, y, z, c) => c.copy(dark).lerp(mid, Math.max(0, (y - spec.y0) / h) * 0.6).multiplyScalar(0.7)), 1, SOLID_UV.fir));
   }
+  const pos = [], nor = [], col = [], uv = [];
+  const c = new THREE.Color(), nv = new THREE.Vector3();
+  for (let k = 0; k < spec.n; k++) {
+    const u = k / (spec.n - 1);
+    const r = spec.r * (1 - u * 0.86) * (0.92 + rng() * 0.16);
+    const y = spec.y0 + 0.1 + Math.pow(u, 0.92) * (spec.top - spec.y0 - 0.12);
+    const K = Math.max(4, Math.round((lod ? 8 : 13) - u * (lod ? 3 : 6)));
+    const rot = rng() * 6.28;
+    for (let j = 0; j < K; j++) {
+      const a = rot + (j + (rng() - 0.5) * 0.4) / K * Math.PI * 2;
+      const dx = Math.cos(a), dz = Math.sin(a), len = r * (0.88 + rng() * 0.26), w = len * (lod ? 0.42 : 0.3) + 0.015;
+      const tilt = (rng() - 0.5) * 0.5, tint = 0.86 + rng() * 0.28;
+      // arched: out, then hanging at the tip
+      const P = (t, side) => {
+        const drop = spec.droop * len * (0.25 * t + 0.95 * t * t);
+        return [bx + dx * len * t - dz * w * side, y + 0.05 * (1 - u) - drop + w * side * tilt - Math.abs(side) * w * 0.22, bz + dz * len * t + dx * w * side];
+      };
+      const steps = lod ? [0, 1] : [0, 0.55, 1];
+      for (let i = 0; i < steps.length - 1; i++) {
+        const t0 = steps[i], t1 = steps[i + 1];
+        for (const [t, sd] of [[t0, -1], [t1, 1], [t1, -1], [t0, -1], [t0, 1], [t1, 1]]) {
+          const p = P(t, sd);
+          pos.push(...p);
+          nv.set(dx * (0.45 + t * 0.5) - dz * sd * 0.25, 0.75, dz * (0.45 + t * 0.5) + dx * sd * 0.25).normalize();
+          nor.push(nv.x, nv.y, nv.z);
+          uv.push(t, sd * 0.5 + 0.5);
+          const m = Math.min(1, 0.08 + t * 0.62 + u * 0.32);
+          if (m < 0.5) c.copy(dark).lerp(mid, m * 2); else c.copy(mid).lerp(light, (m - 0.5) * 2);
+          c.multiplyScalar(tint);
+          col.push(c.r, c.g, c.b);
+        }
+      }
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  parts.push(part(g, 2));
   const geo = mergeGeometries(parts);
   geo.computeBoundingSphere();
   return geo;
@@ -506,8 +650,8 @@ export function makeBushGeometry(lod = 0) {
   const parts = [];
   const dark = lin(0x233f17), light = lin(0x6e9a44);
   const lumps = [[0, 0.1, 0, 0.17, 1], [0.13, 0.07, 0.05, 0.12, 0], [-0.11, 0.07, -0.06, 0.12, 0], [0.02, 0.06, -0.14, 0.1, 0]];
-  (lod ? [[0, 0.09, -0.02, 0.2, 0]] : lumps).forEach(([x, y, z, r, d], i) => {
-    const s = new THREE.IcosahedronGeometry(r, d);
+  (lod ? [[0, 0.09, -0.02, 0.2, 0]] : lumps).forEach(([x, y, z, r], i) => {
+    const s = new THREE.IcosahedronGeometry(r * 0.85, 0);
     jitter(s, 0.2, 77 + i);
     s.scale(1, 0.75, 1);
     s.translate(x, y, z);
@@ -516,8 +660,10 @@ export function makeBushGeometry(lod = 0) {
     spherizeNormals(s, 0, -0.04, 0, 0.5);
     const g = strip(s);
     const tint = 0.92 + rng() * 0.16;
-    paint(g, (px, py, pz, c) => c.copy(dark).lerp(light, Math.min(1, Math.max(0, (py + 0.02) / 0.26))).multiplyScalar(tint));
+    const ramp = (py, c) => c.copy(dark).lerp(light, Math.min(1, Math.max(0, (py + 0.02) / 0.26))).multiplyScalar(tint);
+    paint(g, (px, py, pz, c) => ramp(py, c).multiplyScalar(0.65));
     parts.push(part(g, 1));
+    parts.push(cardGeometry(clumpCards(rng, { x, y, z, r }, lod ? 8 : 8, r * 0.7, (p, c) => ramp(p.y, c), (p, n) => n.set(p.x, p.y + 0.06, p.z).normalize(), 0.75)));
   });
   const geo = mergeGeometries(parts);
   geo.computeBoundingSphere();
@@ -746,6 +892,7 @@ export function instanced(geo, mat, items, { castShadow = false, receiveShadow =
     if (hasColor) mesh.setColorAt(i, it.color || _c.setRGB(1, 1, 1));
   });
   mesh.count = items.length;
+  if (mat.userData.depthMaterial) mesh.customDepthMaterial = mat.userData.depthMaterial;
   mesh.instanceMatrix.needsUpdate = true;
   if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
   mesh.castShadow = castShadow;

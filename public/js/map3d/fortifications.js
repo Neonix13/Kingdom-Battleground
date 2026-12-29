@@ -30,7 +30,7 @@ export function buildFortifications(api, map) {
   const top = (h) => h.height * HEX_HEIGHT_STEP;
   const hk = (q, r) => `${q},${r}`;
   const S3 = Math.sqrt(3);
-  const WALL_OUT = 1.0, WALL_IN = 0.86;
+  const WALL_OUT = 1.06, WALL_IN = 0.86;
   const dirVec = (q, r, d) => {
     const a = hexToWorld(q, r), b = hexToWorld(q + HEX_DIRS[d][0], r + HEX_DIRS[d][1]);
     const l = Math.hypot(b.x - a.x, b.z - a.z);
@@ -179,6 +179,13 @@ export function buildFortifications(api, map) {
     const ls = linksOf(k);
     const c = hexToWorld(h.q, h.r);
     const gateSide = HEX_DIRS.some(([dq, dr]) => gateKeys.has(hk(h.q + dq, h.r + dr)));
+    if (ls.length) {
+      // rammed-earth buttresses at each hex centre: they also cover the corner of the hex, wider than the wall there
+      const nb = nodes.get(ls[0]), q = hexToWorld(nb.q, nb.r), l = Math.hypot(q.x - c.x, q.z - c.z);
+      const t = { x: (q.x - c.x) / l, z: (q.z - c.z) / l };
+      const lo = Math.min(...[-1, 1].map((s) => groundHeight(c.x - t.z * s * 1.15, c.z + t.x * s * 1.15)));
+      for (const s of [-1, 1]) api.hbox(B, c.x - t.z * s * 0.93, lo - 0.5, top(h) - 0.03, c.z + t.x * s * 0.93, t, 0.3, 0.1, K.earth, 5);
+    }
     if (ls.length === 2) {
       const [p, q] = ls.map((nk) => { const n = nodes.get(nk); return hexToWorld(n.q, n.r); });
       const cos = ((p.x - c.x) * (q.x - c.x) + (p.z - c.z) * (q.z - c.z)) / (Math.hypot(p.x - c.x, p.z - c.z) * Math.hypot(q.x - c.x, q.z - c.z));

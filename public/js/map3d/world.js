@@ -127,7 +127,7 @@ const maxAniso = renderer.capabilities.getMaxAnisotropy();
 
 const scene = new THREE.Scene();
 const FOG_COLOR = new THREE.Color(0xbccad6);
-scene.fog = new THREE.FogExp2(FOG_COLOR.getHex(), 0.0034);
+scene.fog = new THREE.FogExp2(FOG_COLOR.getHex(), 0.0027);
 scene.background = FOG_COLOR.clone();
 
 // camera: the DESIRED camera (controls, fly-ins, auto camera, keyboard); renderCam: what is drawn, derived from it
@@ -432,6 +432,16 @@ let roadPixels;
       ctx.lineTo(...P({ x: c.x + dir.x / l * 7, z: c.z + dir.z / l * 7 }));
     }
     ctx.stroke();
+    // open ground between three neighbouring road hexes (squares, gate forecourts): filled, no grass left at the shared corner
+    for (let i = 0; i < 6; i++) {
+      const near = CORNER_NEIGHBORS[i].map(([dq, dr]) => [h.q + dq, h.r + dr]);
+      if (!near.every(([q, r]) => isRoadLike(allHexes.get(`${q},${r}`)))) continue;
+      ctx.beginPath();
+      ctx.moveTo(...P(c));
+      for (const [q, r] of near) ctx.lineTo(...P(hexToWorld(q, r)));
+      ctx.closePath();
+      ctx.fill();
+    }
   }
   roadPixels = ctx.getImageData(0, 0, roadCanvas.width, roadCanvas.height).data;
 }
@@ -591,9 +601,14 @@ function makeTerrainMaterial({ grid = false, snow = false } = {}) {
           vec3 rock = mix( vec3( dot( rt0, vec3( 0.3, 0.55, 0.15 ) ) ), rt0, 0.45 ) * vec3( 1.2, 0.96, 0.7 ) * 0.95;
           rock *= 0.82 + 0.3 * smoothstep( 0.3, 0.7, strata );
           #ifdef SNOW
-            vec3 rockFar = rockTriplanar( vPWorld * 0.18, wN ) * vec3( 0.95, 0.9, 0.84 ) * 1.6;
-            rock = mix( rock, rockFar, smoothstep( 20.0, 70.0, distance( cameraPosition, vPWorld ) ) );
-            rock = mix( rock, vec3( dot( rock, vec3( 0.3, 0.55, 0.15 ) ) ) * vec3( 0.92, 0.95, 1.0 ), 0.6 );
+            // far rock: slanted strata and gullies from the noise instead of a repeated texture
+            vec3 q = vPWorld + ( texture2D( uNoise, vPWorld.xz * 0.02 ).rgb - 0.5 ) * 4.0;
+            float gul = texture2D( uNoise, vec2( dot( q.xz, vec2( 0.8, -0.6 ) ) * 0.05, q.y * 0.012 ) ).g;
+            float bed = texture2D( uNoise, vec2( q.y * 0.045 + dot( q.xz, vec2( 0.012, 0.007 ) ), 0.37 ) ).r;
+            float grit = texture2D( uNoise, q.xz * 0.12 + q.y * 0.09 ).b;
+            vec3 rockFar = mix( vec3( 0.17, 0.165, 0.175 ), vec3( 0.42, 0.385, 0.345 ), smoothstep( 0.25, 0.75, bed * 0.55 + grit * 0.45 ) );
+            rockFar *= 0.62 + 0.6 * smoothstep( 0.3, 0.7, gul );
+            rock = mix( vec3( dot( rock, vec3( 0.3, 0.55, 0.15 ) ) ) * vec3( 0.95, 0.95, 0.97 ), rockFar, smoothstep( 20.0, 70.0, distance( cameraPosition, vPWorld ) ) );
           #endif
           rock *= 0.85 + 0.3 * macro;
           albedo = mix( albedo, rock, steep );
@@ -623,8 +638,11 @@ function makeTerrainMaterial({ grid = false, snow = false } = {}) {
         }
         #ifdef SNOW
           float sn = texture2D( uNoise, vPWorld.xz * 0.027 ).r;
-          float snow = smoothstep( 27.0, 33.0, vPWorld.y + ( sn - 0.5 ) * 14.0 ) * ( 1.0 - smoothstep( 0.5, 0.8, 1.0 - wN.y ) );
-          albedo = mix( albedo, vec3( 0.86, 0.9, 0.96 ), snow );
+          float sn2 = texture2D( uNoise, vPWorld.xz * 0.11 + 0.4 ).b;
+          // snow settles on ledges and in gullies, bare rock shows on the steep faces
+          float hold = wN.y + ( sn2 - 0.5 ) * 0.5 + ( sn - 0.5 ) * 0.3;
+          float snow = smoothstep( 25.0, 40.0, vPWorld.y + ( sn - 0.5 ) * 16.0 ) * smoothstep( 0.5, 0.66, hold + smoothstep( 40.0, 85.0, vPWorld.y ) * 0.1 );
+          albedo = mix( albedo, vec3( 0.8, 0.86, 0.95 ), snow );
         #endif
         #ifdef GRID
           float alpG = 0.0;
@@ -665,6 +683,22 @@ function makeTerrainMaterial({ grid = false, snow = false } = {}) {
         gRelief *= reliefK * ( 1.0 - steep ) * ( 1.0 - cliffK );
       }`);
     shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+      #ifdef SNOW
+      {
+        // crags on the far slopes, finer than their coarse mesh
+        float cd = distance( cameraPosition, vPWorld );
+        float ck = smoothstep( 30.0, 90.0, cd ) * smoothstep( 0.12, 0.4, 1.0 - normalize( vWN ).y );
+        if ( ck > 0.001 ) {
+          vec2 cp = vPWorld.xz * 0.028;
+          vec2 e = vec2( 0.006, 0.0 );
+          float n0 = texture2D( uNoise, cp ).g, nx = texture2D( uNoise, cp + e.xy ).g, nz = texture2D( uNoise, cp + e.yx ).g;
+          float m0 = texture2D( uNoise, cp * 2.9 ).r, mx = texture2D( uNoise, cp * 2.9 + e.xy ).r, mz = texture2D( uNoise, cp * 2.9 + e.yx ).r;
+          vec3 cw = inverseTransformDirection( normal, viewMatrix );
+          cw = normalize( cw - ck * vec3( ( nx - n0 ) * 5.0 + ( mx - m0 ) * 4.0, 0.0, ( nz - n0 ) * 5.0 + ( mz - m0 ) * 4.0 ) );
+          normal = normalize( ( viewMatrix * vec4( cw, 0.0 ) ).xyz );
+        }
+      }
+      #endif
       if ( dot( gRelief, gRelief ) > 1e-6 ) {
         vec3 wn = inverseTransformDirection( normal, viewMatrix );
         vec3 tX = normalize( vec3( 1.0, 0.0, 0.0 ) - wn * wn.x );
@@ -1786,12 +1820,28 @@ sky.scale.setScalar(1000);
 sky.material.uniforms.uHorizonColor = { value: FOG_COLOR.clone() };
 sky.material.uniforms.uHorizonMix = { value: 1.0 };
 sky.material.uniforms.uDarkSky = { value: 0 };
+sky.material.uniforms.uZenith = { value: new THREE.Color(0x2f6fc4) };
+sky.material.uniforms.uMidSky = { value: new THREE.Color(0x7fb2e6) };
+sky.material.uniforms.uGlowCol = { value: new THREE.Color(1, 0.85, 0.6) };
+sky.material.uniforms.uSkyNoise = G.uNoise;
+sky.material.uniforms.uEnvBoost = { value: 1 };
 sky.material.fragmentShader = sky.material.fragmentShader
-  .replace('void main() {', 'uniform vec3 uHorizonColor;\nuniform float uHorizonMix;\nuniform float uDarkSky;\nvoid main() {')
+  .replace('void main() {', 'uniform vec3 uHorizonColor;\nuniform float uHorizonMix;\nuniform float uDarkSky;\nuniform vec3 uZenith, uMidSky, uGlowCol;\nuniform sampler2D uSkyNoise;\nuniform float uEnvBoost;\nvoid main() {')
   .replace('gl_FragColor = vec4( retColor, 1.0 );', `
-    float hz = 1.0 - smoothstep( -0.03, 0.22, direction.y );
-    retColor = mix( retColor, uHorizonColor, hz * hz * uHorizonMix );
+    // painted sky: pale horizon, clear blue above the ridges, deeper zenith, glow and disc around the sun, thin high cirrus
+    float up01 = max( direction.y, 0.0 );
+    retColor = mix( uMidSky, uZenith, smoothstep( 0.12, 0.75, up01 ) );
+    retColor = mix( retColor, uHorizonColor, exp( - up01 * 9.0 ) * uHorizonMix );
+    float sunD = max( cosTheta, 0.0 );
+    retColor += uGlowCol * ( 0.16 * pow( sunD, 5.0 ) + 0.5 * pow( sunD, 48.0 ) + 9.0 * smoothstep( 0.99955, 0.9998, cosTheta ) );
+    if ( direction.y > 0.02 ) {
+      vec2 cp = direction.xz / ( direction.y + 0.12 );
+      float cir = texture2D( uSkyNoise, cp * vec2( 0.05, 0.16 ) + 0.31 ).r * 0.6 + texture2D( uSkyNoise, cp * vec2( 0.13, 0.41 ) ).g * 0.4;
+      cir = smoothstep( 0.52, 0.85, cir ) * smoothstep( 0.02, 0.3, direction.y );
+      retColor = mix( retColor, uHorizonColor * 1.12 + uGlowCol * 0.12 * sunD, cir * 0.45 );
+    }
     retColor = mix( retColor, min( retColor, vec3( 1.0 ) ) * 0.045 + vec3( 0.003, 0.004, 0.007 ), uDarkSky );
+    if ( uEnvBoost > 1.01 ) retColor = mix( retColor, vec3( dot( retColor, vec3( 0.3, 0.55, 0.15 ) ) ), 0.55 ) * uEnvBoost;
     gl_FragColor = vec4( retColor, 1.0 );`);
 scene.add(sky);
 const clouds = createCloudLayer();
@@ -1854,7 +1904,12 @@ function fitShadow() {
 }
 
 const KEY_SUN = new THREE.Color(0xffe6c2), GOLD_SUN = new THREE.Color(0xffb56b), DUSK_SUN = new THREE.Color(0xff8a4a);
-const NIGHT_FOG = new THREE.Color(0x1a2333), DAY_FOG = FOG_COLOR.clone(), GOLD_FOG = new THREE.Color(0xd8c3a8);
+const NIGHT_FOG = new THREE.Color(0x22314d), DAY_FOG = new THREE.Color(0x9fcaf2), GOLD_FOG = new THREE.Color(0xe2bf9c);
+const SKY_ZENITH = [0x2a68c0, 0x3a5f9e, 0x070d1f].map((c) => new THREE.Color(c));
+const SKY_MID = [0x6fa8e4, 0xc79a86, 0x142140].map((c) => new THREE.Color(c));
+const SKY_GLOW = [new THREE.Color(1.0, 0.86, 0.62), new THREE.Color(1.5, 0.72, 0.3), new THREE.Color(0, 0, 0)];
+const FOG_SUN = [new THREE.Color(0.2, 0.15, 0.07), new THREE.Color(0.5, 0.24, 0.07), new THREE.Color(0, 0, 0)];
+const skyMix = (out, set, golden, night) => out.copy(set[0]).lerp(set[1], golden).lerp(set[2], night);
 const waterMats = [];
 const lanternMats = [];
 const windowMats = [];
@@ -1876,20 +1931,25 @@ function setTimeOfDay(hour, { env = true } = {}) {
   const sunCol = KEY_SUN.clone().lerp(GOLD_SUN, golden).lerp(DUSK_SUN, smoothstep(0.75, 1, golden));
   const lightDir = realSun.clone();
   if (night > 0) lightDir.lerp(MOON_DIR, night).normalize();
-  if (lightDir.y < 0.06) lightDir.setY(0.06).normalize();
+  if (lightDir.y < 0.17) lightDir.setY(0.17).normalize();
   sunDir.copy(lightDir);
   sunLight.color.copy(sunCol).lerp(new THREE.Color(0x8fb0ff), night);
-  sunLight.intensity = lerp(3.3, 1.9, golden) * (1 - night) + 0.75 * night;
+  sunLight.intensity = lerp(lerp(4.3, 3.2, smoothstep(38, 54, elev)), 3.4, golden) * (1 - night) + 1.5 * night;
   G.uSunDir.value.copy(sunDir);
   G.uSunCol.value.copy(sunLight.color).multiplyScalar(sunLight.intensity * (1 - night * 0.85));
-  hemiLight.intensity = lerp(0.36, 0.34, golden) * (1 - night) + 0.22 * night;
-  hemiLight.color.set(0xb8d0f0).lerp(new THREE.Color(0x3a4a70), night);
+  hemiLight.intensity = lerp(0.6, 0.7, golden) * (1 - night) + 0.75 * night;
+  hemiLight.color.set(0xb8d0f0).lerp(new THREE.Color(0xd8b4a0), golden * 0.5).lerp(new THREE.Color(0x5470b0), night);
 
   const fog = DAY_FOG.clone().lerp(GOLD_FOG, golden * 0.85).lerp(NIGHT_FOG, night);
   scene.fog.color.copy(fog);
   scene.background.copy(fog);
   skyU.uHorizonColor.value.copy(fog);
-  renderer.toneMappingExposure = lerp(1.0, 1.08, golden) * (1 - night) + 1.45 * night;
+  skyMix(skyU.uZenith.value, SKY_ZENITH, golden, night);
+  skyMix(skyU.uMidSky.value, SKY_MID, golden * 0.75, night);
+  skyMix(skyU.uGlowCol.value, SKY_GLOW, golden, night);
+  G.uFogSunDir.value.copy(realSun);
+  skyMix(timeState.fogSun ||= new THREE.Color(), FOG_SUN, golden, night);
+  renderer.toneMappingExposure = lerp(1.1, 1.25, golden) * (1 - night) + 2.5 * night;
   gradeNight = night;
   skyU.rayleigh.value = lerp(1.4, 2.4, golden);
   skyU.turbidity.value = lerp(4.5, 7, golden);
@@ -1916,7 +1976,7 @@ function setTimeOfDay(hour, { env = true } = {}) {
   G.uCloudShift.value.set(sunDir.x, sunDir.z).multiplyScalar(1 / Math.max(sunDir.y, 0.2));
   const cu = clouds.material.uniforms;
   cu.uLit.value.copy(sunLight.color).multiplyScalar(lerp(1.75, 1.35, golden) * (1 - night) + 0.08 * night).add(new THREE.Color(0.15, 0.17, 0.2));
-  cu.uShade.value.set(0x8c99ab).lerp(new THREE.Color(0xa07d72), golden * 0.6).multiplyScalar(1 - night * 0.85);
+  cu.uShade.value.set(0x9fb0c8).lerp(new THREE.Color(0xa07d72), golden * 0.6).multiplyScalar(1 - night * 0.85);
   cu.uHorizon.value.copy(fog);
   timeState.fog = fog;
   for (const m of waterMats) m.userData.sky = [m.uniforms.uSkyHorizon.value.clone(), m.uniforms.uSkyZenith.value.clone()];
@@ -1926,7 +1986,11 @@ function setTimeOfDay(hour, { env = true } = {}) {
   if (env) {
     if (envRT) envRT.dispose();
     skyU.uDarkSky.value = 0;
+    // the sky that lights the scene is stronger than the one drawn: shaded sides stay readable at dusk and at night
+    skyU.uEnvBoost.value = lerp(1.35, 1.8, golden) * (1 - night) + 6 * night;
+    envGround.material.color.set(0x3e4a2c).multiplyScalar(1 - 0.6 * night);
     envRT = pmrem.fromScene(envScene, 0.02, 0.1, 200);
+    skyU.uEnvBoost.value = 1;
     skyU.uDarkSky.value = fogLook.dark;
     scene.environment = envRT.texture;
   }
@@ -1939,6 +2003,7 @@ function applyFogLook() {
   const k = 1 - 0.9 * fogLook.dark;
   skyU.uDarkSky.value = fogLook.dark;
   scene.fog.color.copy(timeState.fog).multiplyScalar(k);
+  G.uFogSunCol.value.copy(timeState.fogSun).multiplyScalar(k);
   scene.background.copy(scene.fog.color);
   clouds.material.uniforms.uOpacity.value = 1 - fogLook.dark;
   for (const m of waterMats) {
@@ -2045,16 +2110,23 @@ const broadList = (v, x, z) => {
   return broads[broadModel && h - Math.floor(h) < MODEL_SHARE ? 2 : v];
 };
 const vegMat = (opts, key, extra = null) => patchLit(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, metalness: 0, envMapIntensity: 0.5 }), opts, extra, key);
-const treeMatConifer = vegMat({ wind: true, windBend: 0.045, windFreq: 1.1, flutter: 0.004, clearOnUnits: true }, 'conifer-tex2', VEG.treeTexturePatch('conifer'));
-const treeMatBroad = vegMat({ wind: true, windBend: 0.06, windFreq: 1.3, flutter: 0.008, clearOnUnits: true }, 'broad-tex2', VEG.treeTexturePatch('broad'));
+// trees and bushes: cut-out leaf cards seen from both sides, with matching cut-out shadows
+const leafyMat = (opts, key, kind) => {
+  const m = vegMat({ ...opts, noFlip: true }, key, VEG.treeTexturePatch(kind));
+  m.side = THREE.DoubleSide;
+  m.userData.depthMaterial = VEG.leafDepthMaterial(kind);
+  return m;
+};
+const treeMatConifer = leafyMat({ wind: true, windBend: 0.045, windFreq: 1.1, flutter: 0.004, clearOnUnits: true }, 'conifer-tex2', 'conifer');
+const treeMatBroad = leafyMat({ wind: true, windBend: 0.06, windFreq: 1.3, flutter: 0.008, clearOnUnits: true }, 'broad-tex2', 'broad');
 // flat-shaded model: no leaf flutter (its faces would come apart), the whole crown still sways
-const treeMatModel = vegMat({ wind: true, windBend: 0.06, windFreq: 1.3, flutter: 0, clearOnUnits: true }, 'broad-model', VEG.treeTexturePatch('broad'));
-const bushMat = vegMat({ wind: true, windBend: 0.5, windFreq: 1.6, clearOnUnits: true }, 'bush-tex2', VEG.treeTexturePatch('bush'));
+const treeMatModel = leafyMat({ wind: true, windBend: 0.06, windFreq: 1.3, flutter: 0, clearOnUnits: true }, 'broad-model', 'broad');
+const bushMat = leafyMat({ wind: true, windBend: 0.5, windFreq: 1.6, clearOnUnits: true }, 'bush-tex2', 'bush');
 // the same tree materials in a detailed / simplified pair, blended across the level-of-detail band (no popping)
-const fadePair = (opts, key, extra) => ({ near: vegMat({ ...opts, lodSide: 1 }, key + '-n', extra), far: vegMat({ ...opts, lodSide: -1 }, key + '-f', extra) });
-const coniferPair = fadePair({ wind: true, windBend: 0.045, windFreq: 1.1, flutter: 0.004, clearOnUnits: true }, 'conifer-tex2', VEG.treeTexturePatch('conifer'));
-const broadPair = fadePair({ wind: true, windBend: 0.06, windFreq: 1.3, flutter: 0.008, clearOnUnits: true }, 'broad-tex2', VEG.treeTexturePatch('broad'));
-const modelPair = fadePair({ wind: true, windBend: 0.06, windFreq: 1.3, flutter: 0, clearOnUnits: true }, 'broad-model', VEG.treeTexturePatch('broad'));
+const fadePair = (opts, key, kind) => ({ near: leafyMat({ ...opts, lodSide: 1 }, key + '-n', kind), far: leafyMat({ ...opts, lodSide: -1 }, key + '-f', kind) });
+const coniferPair = fadePair({ wind: true, windBend: 0.045, windFreq: 1.1, flutter: 0.004, clearOnUnits: true }, 'conifer-tex2', 'conifer');
+const broadPair = fadePair({ wind: true, windBend: 0.06, windFreq: 1.3, flutter: 0.008, clearOnUnits: true }, 'broad-tex2', 'broad');
+const modelPair = fadePair({ wind: true, windBend: 0.06, windFreq: 1.3, flutter: 0, clearOnUnits: true }, 'broad-model', 'broad');
 const grassMat = vegMat({ wind: true, windBend: 6.0, windFreq: 1.6, fadeNear: 22, fadeFar: 40, noFlip: true }, 'grass-v2', VEG.grassPatch);
 grassMat.side = THREE.DoubleSide;
 const wheatMat = vegMat({ wind: true, windBend: 3.0, windFreq: 1.5, fadeNear: 55, fadeFar: 85, noFlip: true, clearOnUnits: true }, 'wheat');
@@ -2713,14 +2785,14 @@ function updateDof(rawDt) {
   const d = Math.max(1, _dofV.subVectors(dofState.point || controls.target, rc.position).dot(_dofF));
   dofState.focus += (d - dofState.focus) * Math.min(1, rawDt * 5);
   post.dof.uniforms.uFocus.value = dofState.focus;
-  post.dof.uniforms.uAperture.value = 0.6 + 1.6 * dofState.boost;
+  post.dof.uniforms.uAperture.value = 0.36 + 1.84 * dofState.boost;
   post.dof.baseBlur = 4 + 7 * dofState.boost;
 }
 const maxDpr = Math.min(window.devicePixelRatio || 1, 2);
 const LEVELS = [
-  { name: 'Ultra', dpr: maxDpr, samples: maxDpr > 1.6 ? 2 : 4, bloom: true, post: true, grass: true, far: true, dof: true, lod: 30 },
-  { name: 'High', dpr: Math.min(maxDpr, 1.5), samples: 4, bloom: true, post: true, grass: true, far: true, dof: true, lod: 25 },
-  { name: 'Medium', dpr: Math.min(maxDpr, 1.25), samples: 2, bloom: false, post: true, grass: true, far: true, lod: 20 },
+  { name: 'Ultra', dpr: maxDpr, samples: maxDpr > 1.6 ? 2 : 4, ao: true, bloom: true, post: true, grass: true, far: true, dof: true, lod: 30 },
+  { name: 'High', dpr: Math.min(maxDpr, 1.5), samples: 4, ao: true, bloom: true, post: true, grass: true, far: true, dof: true, lod: 25 },
+  { name: 'Medium', dpr: Math.min(maxDpr, 1.25), samples: 2, ao: true, bloom: false, post: true, grass: true, far: true, lod: 20 },
   { name: 'Low', dpr: Math.min(maxDpr, 1.0), samples: 0, bloom: false, post: true, grass: false, far: true, lod: 15 },
   { name: 'Minimum', dpr: 0.75, samples: 0, bloom: false, post: false, grass: false, far: false, lod: 11 },
 ].filter((l, i, arr) => {
@@ -2737,6 +2809,7 @@ function applyQuality(l) {
   post.composer.setPixelRatio(l.dpr);
   post.composer.setSize(W(), H());
   post.bloom.enabled = l.bloom;
+  post.dof.ao = !!l.ao;
   usePost = l.post;
   dofState.quality = !!l.dof;
   refreshDof();
@@ -2919,7 +2992,7 @@ function animate() {
   G.uWindStrength.value = 0.75 + 0.35 * Math.sin(t * 0.13) + 0.2 * Math.sin(t * 0.41);
   smokeMat.uniforms.uTime.value = t;
   smokeMat.uniforms.uWind.value.copy(G.uWindDir.value);
-  smokeMat.uniforms.uLight.value = 1 - timeState.night * 0.75;
+  smokeMat.uniforms.uLight.value = 0.62 - timeState.night * 0.5;
   for (const ww of waterwheels) ww.rotation.x = t * 0.3;
   if (birds.visible) birdSys.update(dt);
   updateIntro(dt);
@@ -2934,7 +3007,10 @@ function animate() {
   clouds.position.set(vp.x, G.uCloudHeight.value, vp.z);
   const t0 = performance.now();
   // the warm grade is eased off at night so moonlight keeps its blue and the shadows stay readable
-  post.display.uniforms.uStrength.value = 1 - 0.7 * (gradeNight || 0);
+  const gn = gradeNight || 0;
+  post.display.uniforms.uStrength.value = 1 - 0.85 * gn;
+  post.grade.uniforms.uSaturation.value = 1.12 - 0.42 * gn;
+  post.grade.uniforms.uContrast.value = 1.14 - 0.16 * gn;
   // levels re-chosen a few times a second, so a moving camera costs a shadow redraw at most that often
   lodTimer -= rawDt;
   if (viewCam !== lodCam || vp.distanceToSquared(lodPrev) > 16) lodTimer = 0;

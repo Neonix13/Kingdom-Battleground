@@ -108,9 +108,9 @@ export function diffuseWithBarriers(src, wgt, GW, GH, barrierX, barrierZ, iterat
   return a;
 }
 
-// How much of the slope smoothing applies at a distance d (in hexes) from the nearest hex centre: none at the centre,
-// where units stand at the rule level, full from just past mid-radius
+// How much of the slope smoothing applies at a distance d (in hexes) from the nearest hex centre: partial at the centre
+// (the hex stays close to its rule level without standing out as a mound), full from just past mid-radius
 export function slopeCorrectionWeight(d) {
-  const t = Math.min(1, Math.max(0, (d - 0.2) / 0.35));
-  return t * t * (3 - 2 * t);
+  const t = Math.min(1, Math.max(0, d / 0.6));
+  return 0.42 + 0.58 * t * t * (3 - 2 * t);
 }

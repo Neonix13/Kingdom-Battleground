@@ -235,25 +235,54 @@ uniform int uCutN;`)
       .replace('#include <color_fragment>', `#include <color_fragment>
       {
         float m = 0.9 + 0.2 * texture2D( uNoise, vPWorld.xz * 2.3 + vPWorld.y ).b;
+        // coordinates on the face itself: u along the wall, v up it (or the plan on floors and copings)
+        vec3 fn = normalize( cross( dFdx( vPWorld ), dFdy( vPWorld ) ) );
+        vec2 tan2 = normalize( vec2( - fn.z, fn.x ) + vec2( 1e-4, 0.0 ) );
+        float flatK = step( 0.7, abs( fn.y ) );
+        vec2 fuv = mix( vec2( dot( vPWorld.xz, tan2 ), vPWorld.y ), vPWorld.xz, flatK );
+        float detailK = 1.0 - smoothstep( 14.0, 46.0, distance( cameraPosition, vPWorld ) );
         if ( vK > 0.5 && vK < 1.5 ) {
-          float course = smoothstep( 0.0, 0.08, abs( fract( vPWorld.y * 9.0 ) - 0.5 ) * 2.0 - 0.86 );
-          m *= ( 0.92 + 0.16 * texture2D( uNoise, vec2( ( vPWorld.x + vPWorld.z ) * 0.9, vPWorld.y * 3.0 ) ).g ) * ( 1.0 - 0.14 * course );
+          // dressed stone: staggered blocks of uneven length, each with its own tone, worn edges, recessed joints
+          float row = fuv.y * 7.0, ri = floor( row );
+          float len = 3.0 + 0.9 * fract( sin( ri * 12.989 ) * 43758.5 );
+          float cl = fuv.x * len + 0.5 * mod( ri, 2.0 ) + fract( sin( ri * 78.23 ) * 43758.5 ), ci = floor( cl );
+          vec2 bd = vec2( min( fract( cl ), 1.0 - fract( cl ) ) / len, min( fract( row ), 1.0 - fract( row ) ) / 7.0 );
+          float ed = min( bd.x, bd.y );
+          float fwj = fwidth( fuv.x ) + fwidth( fuv.y );
+          float joint = 1.0 - smoothstep( 0.001, 0.005 + fwj, ed );
+          float tone = fract( sin( dot( vec2( ri, ci ), vec2( 12.9898, 78.233 ) ) ) * 43758.5453 );
+          float grit = texture2D( uNoise, fuv * 2.7 + tone ).b;
+          float streak = texture2D( uNoise, vec2( fuv.x * 0.9, fuv.y * 0.07 ) ).g;
+          m *= mix( 1.0, ( 0.82 + 0.3 * tone ) * ( 1.0 - 0.32 * joint ) * ( 0.94 + 0.1 * smoothstep( 0.006, 0.03, ed ) ), 0.35 + 0.65 * detailK );
+          m *= ( 0.86 + 0.28 * grit ) * ( 0.84 + 0.3 * streak );
+          diffuseColor.rgb = mix( diffuseColor.rgb, diffuseColor.rgb * vec3( 1.05, 0.98, 0.86 ), tone * 0.7 );
         } else if ( vK > 1.5 && vK < 2.5 ) {
           float row = vPWorld.y * 12.0;
-          float col = ( vPWorld.x * 0.7 + vPWorld.z * 0.7 ) * 6.0 + 0.5 * floor( row );
+          row = fuv.y * 12.0;
+          float col = fuv.x * 6.0 + 0.5 * floor( row );
           float j = max( smoothstep( 0.82, 0.95, abs( fract( row ) - 0.5 ) * 2.0 ), smoothstep( 0.88, 0.97, abs( fract( col ) - 0.5 ) * 2.0 ) );
           m *= ( 1.0 - 0.35 * j ) * ( 0.85 + 0.3 * texture2D( uNoise, floor( vec2( row, col ) ) * 0.0731 ).g );
+        } else if ( vK > 5.5 ) {
+          // lime-washed plaster: soft mottling, faint rain streaks
+          float blot = texture2D( uNoise, fuv * 0.55 ).r;
+          float grit = texture2D( uNoise, fuv * 3.1 ).b;
+          float rain = texture2D( uNoise, vec2( fuv.x * 1.6, fuv.y * 0.12 ) ).g;
+          m = ( 0.86 + 0.24 * blot ) * ( 0.93 + 0.14 * grit ) * ( 0.88 + 0.22 * rain );
         } else if ( vK > 4.5 ) {
           // rammed earth: tamped layers of slightly different tones, a fine seam between lifts, staggered formwork panels
           float row = vPWorld.y * 7.0 + 0.25 * texture2D( uNoise, vec2( ( vPWorld.x + vPWorld.z ) * 0.08, 0.5 ) ).r;
           float lift = floor( row );
-          float pan = ( vPWorld.x * 0.7 + vPWorld.z * 0.7 ) * 0.55 + 0.5 * floor( lift / 4.0 );
+          float pan = fuv.x * 0.55 + 0.5 * floor( lift / 4.0 );
           float tone = texture2D( uNoise, vec2( lift * 0.137, floor( pan ) * 0.219 ) ).g;
           float seam = smoothstep( 0.8, 0.97, abs( fract( row ) - 0.5 ) * 2.0 );
           float joint = smoothstep( 0.965, 0.995, abs( fract( pan ) - 0.5 ) * 2.0 );
-          float grit = texture2D( uNoise, vec2( ( vPWorld.x + vPWorld.z ) * 2.5, vPWorld.y * 2.5 ) ).b;
+          float grit = texture2D( uNoise, fuv * 2.5 ).b;
           float blot = texture2D( uNoise, vec2( ( vPWorld.x + vPWorld.z ) * 0.35, vPWorld.y * 0.6 ) ).r;
-          m = ( 0.88 + 0.18 * tone ) * ( 0.84 + 0.3 * grit ) * ( 0.85 + 0.3 * blot ) * ( 1.0 - 0.13 * seam ) * ( 1.0 - 0.1 * joint );
+          // rain streaks down the face and the putlog holes left by the formwork
+          float rain = texture2D( uNoise, vec2( fuv.x * 1.3, fuv.y * 0.06 ) ).r;
+          vec2 hp = vec2( fract( fuv.x * 1.6 + 0.5 * mod( floor( lift / 3.0 ), 2.0 ) ) - 0.5, ( fract( row / 3.0 ) - 0.5 ) * 0.7 );
+          float hole = ( 1.0 - smoothstep( 0.022, 0.034, length( hp ) ) ) * ( 1.0 - flatK ) * detailK;
+          m = ( 0.86 + 0.24 * tone ) * ( 0.82 + 0.34 * grit ) * ( 0.85 + 0.3 * blot ) * ( 0.8 + 0.4 * rain ) * ( 1.0 - 0.2 * seam ) * ( 1.0 - 0.14 * joint ) * ( 1.0 - 0.55 * hole );
         } else if ( vK > 3.5 ) {
           // floor planks: parallel boards with seams, staggered butt joints and grain
           float pr = vPWorld.z * 11.0;
@@ -637,16 +666,16 @@ uniform int uCutN;`)
         seg(s0, s1, baseY - 0.1, baseY - 0.035, 0.13, 0, COL.band, 3);
         const DW = 0.21;
         if (type === 'passerelle') {
-          seg(s0, 0.5 - DW, groundY + 0.1, baseY - 0.08, 0.1, 0, COL.plaster, 1);
-          seg(0.5 + DW, s1, groundY + 0.1, baseY - 0.08, 0.1, 0, COL.plaster, 1);
-          seg(0.5 - DW, 0.5 + DW, groundY + 0.58, baseY - 0.08, 0.1, 0, COL.plaster, 1);
+          seg(s0, 0.5 - DW, groundY + 0.1, baseY - 0.08, 0.1, 0, COL.plaster, 6);
+          seg(0.5 + DW, s1, groundY + 0.1, baseY - 0.08, 0.1, 0, COL.plaster, 6);
+          seg(0.5 - DW, 0.5 + DW, groundY + 0.58, baseY - 0.08, 0.1, 0, COL.plaster, 6);
           seg(0.5 - DW, 0.5 + DW, groundY + 0.53, groundY + 0.6, 0.12, 0, COL.timber, 3);
           seg(0.5 - DW, 0.5, groundY + 0.1, groundY + 0.54, 0.035, -0.01, COL.door, 3);
           seg(0.5, 0.5 + DW, groundY + 0.1, groundY + 0.54, 0.035, -0.01, COL.door.clone().multiplyScalar(0.85), 3);
           for (const t of [0.5 - DW, 0.5 + DW]) { const p = at(t, 0.02); prism(B, p.x, groundY + 0.08, p.z, 0.03, 0.03, 0.52, COL.timber, 3, 4, Math.PI / 4); }
           seg(0.5 - DW - 0.05, 0.5 + DW + 0.05, groundY - 0.2, groundY + 0.05, 0.16, 0.16, COL.stone, 2);
         } else {
-          seg(s0, s1, groundY + 0.1, baseY - 0.08, 0.1, 0, COL.plaster, 1);
+          seg(s0, s1, groundY + 0.1, baseY - 0.08, 0.1, 0, COL.plaster, 6);
           const m = at(0.5, 0);
           addPost(m.x, m.z, 0.045);
           for (const t of [0.25, 0.75]) {

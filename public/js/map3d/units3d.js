@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeGeometries, mergeVertices, toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { patchLit, G } from './shaderPatches.js';
 import { createObstacles } from './obstacles.js';
@@ -65,6 +65,8 @@ class RigBuilder {
   add(geo, m, col, part = 0, slot = 0, tint = 0) {
     for (const n of Object.keys(geo.attributes)) if (n !== 'position') geo.deleteAttribute(n);
     geo.applyMatrix4(m);
+    // rounded shading across soft edges, crisp ones kept (0.8 rad)
+    geo = mergeVertices(toCreasedNormals(geo, 0.8));
     if (this.k !== 1) geo.scale(this.k, this.k, this.k);
     const n = geo.attributes.position.count;
     const c = new Float32Array(n * 3), info = new Float32Array(n * 3);
@@ -207,7 +209,7 @@ function subset(geo, slots) {
   const info = geo.attributes.aInfo, idx = geo.index.array, out = [];
   for (let i = 0; i < idx.length; i += 3) if (slots.has(info.getY(idx[i]))) out.push(idx[i], idx[i + 1], idx[i + 2]);
   const g = new THREE.BufferGeometry();
-  for (const n of ['position', 'color', 'aInfo']) g.setAttribute(n, geo.attributes[n]);
+  for (const n of ['position', 'normal', 'color', 'aInfo']) g.setAttribute(n, geo.attributes[n]);
   g.setIndex(out);
   g.computeBoundingSphere();
   return g;
@@ -538,12 +540,18 @@ const RIG_GLSL = {
 // lacquered armour (lamellar plates, horse barding) has a gloss the cloth and leather don't
 const LACQUER_SLOT = { foot: FK.lamellar, rider: RK.lamellar, horse: HK.barding, chariot: -1 };
 function rigMaterial(kind) {
-  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, metalness: 0, flatShading: true, envMapIntensity: 0.6 });
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, metalness: 0, envMapIntensity: 0.6 });
   return patchLit(mat, {}, (shader) => {
     shader.vertexShader = shader.vertexShader
-      .replace('void main() {', COMMON_V() + '\nvarying float vLacq;\nvoid main() {')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\n' + RIG_GLSL[kind]()
-        + `\nvLacq = abs( aInfo.y - ${LACQUER_SLOT[kind].toFixed(1)} ) < 0.5 ? 1.0 : 0.0;`);
+      .replace('void main() {', COMMON_V() + '\nvarying float vLacq;\nvoid main() {\nvec3 _off;')
+      // the rig is run twice: on a point just off the surface, then on the vertex, so the normals follow the moving limbs
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n{ transformed += objectNormal * 0.002;\n' + RIG_GLSL[kind]() + '\n_off = transformed; transformed = position; }\n' + RIG_GLSL[kind]()
+        + `
+{
+  vec3 _n = _off - transformed;
+  if ( dot( _n, _n ) > 1e-12 ) vNormal = normalize( ( viewMatrix * modelMatrix * instanceMatrix * vec4( _n, 0.0 ) ).xyz );
+}
+\nvLacq = abs( aInfo.y - ${LACQUER_SLOT[kind].toFixed(1)} ) < 0.5 ? 1.0 : 0.0;`);
     shader.fragmentShader = shader.fragmentShader
       .replace('void main() {', 'varying vec3 vTint;\nvarying float vDesat;\nvarying float vGlow;\nvarying float vLacq;\nvoid main() {')
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  roughnessFactor = mix( roughnessFactor, 0.32, vLacq );')
@@ -551,7 +559,11 @@ function rigMaterial(kind) {
   diffuseColor.rgb *= vTint;
   { float l = dot( diffuseColor.rgb, vec3( 0.3, 0.59, 0.11 ) ); diffuseColor.rgb = mix( diffuseColor.rgb, vec3( l ), vDesat * 0.35 ) * ( 1.0 - 0.1 * vDesat ); }`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-  totalEmissiveRadiance += diffuseColor.rgb * ( 0.06 + vGlow * 0.35 );`);
+  totalEmissiveRadiance += diffuseColor.rgb * ( 0.06 + vGlow * 0.35 );`)
+      // light catching the outline from behind: the men stand out from the ground
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+  { float rim = pow( 1.0 - clamp( dot( normal, normalize( vViewPosition ) ), 0.0, 1.0 ), 3.0 ) * ( 0.4 + 0.6 * clamp( inverseTransformDirection( normal, viewMatrix ).y, 0.0, 1.0 ) );
+    reflectedLight.directDiffuse += ( diffuseColor.rgb * 0.7 + 0.06 ) * rim * hemisphereLights[ 0 ].skyColor * 0.9; }`);
   }, 'units3d-' + kind);
 }
 

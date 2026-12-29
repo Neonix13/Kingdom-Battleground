@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
@@ -132,6 +133,8 @@ const DofShader = {
     uInk: { value: 0.55 },
     uInkColor: { value: new THREE.Color(0.24, 0.18, 0.16) },
     uInkFade: { value: new THREE.Vector2(70, 220) },
+    tAo: { value: null },
+    uAo: { value: 0 },
   },
   vertexShader: /* glsl */`
     varying vec2 vUv;
@@ -143,6 +146,8 @@ const DofShader = {
     uniform float uNear, uFar, uFocus, uAperture, uMaxBlur, uBlur, uInkPx, uInk;
     uniform vec2 uResolution, uInkFade;
     uniform vec3 uInkColor;
+    uniform sampler2D tAo;
+    uniform float uAo;
     varying vec2 vUv;
     float invZ( vec2 uv ) {
       float z = texture2D( tDepth, uv ).x * 2.0 - 1.0;
@@ -162,7 +167,15 @@ const DofShader = {
     float coc( float z ) { return clamp( abs( z - uFocus ) / max( z, 0.001 ) * uAperture * ( z < uFocus ? 0.6 : 1.0 ), 0.0, 1.0 ) * uMaxBlur; }
     void main() {
       vec4 base = texture2D( tDiffuse, vUv );
+      // one invalid pixel would be spread over the whole frame by the bloom
+      if ( ! ( dot( base, base ) < 1e12 ) ) base = vec4( 0.0, 0.0, 0.0, 1.0 );
       float z0 = viewZ( vUv );
+      if ( uAo > 0.5 && z0 < 170.0 ) {
+        float ao = mix( texture2D( tAo, vUv ).r, 1.0, smoothstep( 60.0, 170.0, z0 ) );
+        // shade turns cool and deep, never flat grey; bright surfaces (fire, sun on water) keep their light
+        ao = mix( ao, 1.0, smoothstep( 0.9, 2.0, dot( base.rgb, vec3( 0.3, 0.6, 0.1 ) ) ) );
+        base.rgb *= mix( vec3( 0.2, 0.21, 0.27 ), vec3( 1.0 ), ao );
+      }
       base.rgb = inked( base.rgb, z0 );
       float c0 = coc( z0 ) * uBlur;
       if ( c0 < 0.45 ) { gl_FragColor = base; return; }
@@ -184,11 +197,91 @@ const DofShader = {
   `,
 };
 
+// Ambient occlusion from the scene depth, at half resolution: darkens creases, feet of walls and trees, forest floors.
+// Two radii (contact and volume), then a depth-aware blur; composited in DofShader before the haze-free distance fade.
+const AO_VERT = /* glsl */`
+  varying vec2 vUv;
+  void main() { vUv = uv; gl_Position = vec4( position.xy, 0.0, 1.0 ); }
+`;
+const AoShader = {
+  uniforms: {
+    tDepth: { value: null },
+    uNear: { value: 0.3 },
+    uFar: { value: 1400 },
+    uProj: { value: new THREE.Vector2(1, 1) },
+    uTexel: { value: new THREE.Vector2(1, 1) },
+  },
+  vertexShader: AO_VERT,
+  fragmentShader: /* glsl */`
+    uniform sampler2D tDepth;
+    uniform float uNear, uFar;
+    uniform vec2 uProj, uTexel;
+    varying vec2 vUv;
+    float viewZ( vec2 uv ) {
+      float z = texture2D( tDepth, uv ).x * 2.0 - 1.0;
+      return ( 2.0 * uNear * uFar ) / ( uFar + uNear - z * ( uFar - uNear ) );
+    }
+    vec3 posAt( vec2 uv ) { float z = viewZ( uv ); return vec3( ( uv * 2.0 - 1.0 ) * uProj * z, - z ); }
+    void main() {
+      vec3 P = posAt( vUv );
+      float dist = - P.z;
+      if ( dist > 170.0 ) { gl_FragColor = vec4( 1.0, dist, 0.0, 1.0 ); return; }
+      vec3 r = posAt( vUv + vec2( uTexel.x, 0.0 ) ) - P, l = P - posAt( vUv - vec2( uTexel.x, 0.0 ) );
+      vec3 u = posAt( vUv + vec2( 0.0, uTexel.y ) ) - P, d = P - posAt( vUv - vec2( 0.0, uTexel.y ) );
+      vec3 dx = abs( r.z ) < abs( l.z ) ? r : l, dy = abs( u.z ) < abs( d.z ) ? u : d;
+      vec3 N = normalize( cross( dx, dy ) );
+      float rot = fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) ) * 6.2831853;
+      float occ = 0.0;
+      for ( int i = 0; i < 14; i ++ ) {
+        float fi = ( float( i ) + 0.5 ) / 14.0;
+        float R = i < 7 ? 0.28 : 1.1;
+        float k = i < 7 ? fi * 2.0 : fi * 2.0 - 1.0;
+        float a = rot + float( i ) * 2.39996323;
+        vec2 off = vec2( cos( a ), sin( a ) ) * mix( 0.2, 1.0, k ) * R / ( uProj * 2.0 * dist );
+        off = clamp( off, - 0.12, 0.12 );
+        vec3 v = posAt( vUv + off ) - P;
+        float len = length( v );
+        float o = max( dot( v, N ) / ( len + 1e-4 ) - 0.12, 0.0 );
+        occ += o * smoothstep( R * 2.2, R * 0.6, len );
+      }
+      gl_FragColor = vec4( clamp( 1.0 - occ / 14.0 * 1.8, 0.0, 1.0 ), dist, 0.0, 1.0 );
+    }
+  `,
+};
+const AoBlurShader = {
+  uniforms: { tAo: { value: null }, uDir: { value: new THREE.Vector2() } },
+  vertexShader: AO_VERT,
+  fragmentShader: /* glsl */`
+    uniform sampler2D tAo;
+    uniform vec2 uDir;
+    varying vec2 vUv;
+    void main() {
+      vec2 c = texture2D( tAo, vUv ).rg;
+      float s = c.r, w = 1.0;
+      for ( int i = - 3; i <= 3; i ++ ) {
+        if ( i == 0 ) continue;
+        vec2 t = texture2D( tAo, vUv + uDir * float( i ) ).rg;
+        float k = exp( - abs( t.g - c.g ) / ( 0.02 * c.g + 0.05 ) ) * ( 1.0 - abs( float( i ) ) * 0.2 );
+        s += t.r * k; w += k;
+      }
+      gl_FragColor = vec4( s / w, c.g, 0.0, 1.0 );
+    }
+  `,
+};
+
 class DofPass extends ShaderPass {
   constructor(getCamera) {
     super(DofShader);
     this.getCamera = getCamera;
     this.blur = false;
+    this.ao = false;
+    const mk = (s) => new FullScreenQuad(new THREE.ShaderMaterial({
+      uniforms: THREE.UniformsUtils.clone(s.uniforms), vertexShader: s.vertexShader, fragmentShader: s.fragmentShader, depthTest: false, depthWrite: false,
+    }));
+    this.aoQuad = mk(AoShader);
+    this.aoBlur = mk(AoBlurShader);
+    const rt = () => new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, format: THREE.RGFormat, depthBuffer: false });
+    this.aoRT = [rt(), rt()];
     this.baseBlur = 4;
   }
   render(renderer, writeBuffer, readBuffer, deltaTime, maskActive) {
@@ -201,6 +294,29 @@ class DofPass extends ShaderPass {
     u.uFar.value = cam.far;
     u.uResolution.value.set(readBuffer.width, readBuffer.height);
     u.uMaxBlur.value = this.baseBlur * (readBuffer.height / 900);
+    u.uAo.value = this.ao ? 1 : 0;
+    if (this.ao) {
+      const w = Math.max(1, readBuffer.width >> 1), h = Math.max(1, readBuffer.height >> 1);
+      for (const t of this.aoRT) if (t.width !== w || t.height !== h) t.setSize(w, h);
+      const a = this.aoQuad.material.uniforms, b = this.aoBlur.material.uniforms;
+      a.tDepth.value = readBuffer.depthTexture;
+      a.uNear.value = cam.near;
+      a.uFar.value = cam.far;
+      const th = Math.tan(cam.fov * Math.PI / 360) / (cam.zoom || 1);
+      a.uProj.value.set(th * cam.aspect, th);
+      a.uTexel.value.set(1 / w, 1 / h);
+      renderer.setRenderTarget(this.aoRT[0]);
+      this.aoQuad.render(renderer);
+      b.tAo.value = this.aoRT[0].texture;
+      b.uDir.value.set(1 / w, 0);
+      renderer.setRenderTarget(this.aoRT[1]);
+      this.aoBlur.render(renderer);
+      b.tAo.value = this.aoRT[1].texture;
+      b.uDir.value.set(0, 1 / h);
+      renderer.setRenderTarget(this.aoRT[0]);
+      this.aoBlur.render(renderer);
+      u.tAo.value = this.aoRT[0].texture;
+    }
     super.render(renderer, writeBuffer, readBuffer, deltaTime, maskActive);
   }
 }

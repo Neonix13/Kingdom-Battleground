@@ -7,7 +7,7 @@ export const G = {
   uCloudScale: { value: 0.0065 },
   uCloudSpeed: { value: new THREE.Vector2(0.0042, 0.0017) },
   uCloudShift: { value: new THREE.Vector2(0, 0) },
-  uCloudHeight: { value: 95 },
+  uCloudHeight: { value: 150 },
   uWindDir: { value: new THREE.Vector2(0.82, 0.57) },
   uWindStrength: { value: 1.0 },
   uFogOn: { value: 0 },
@@ -22,6 +22,9 @@ export const G = {
   uOverlayBounds: { value: new THREE.Vector4(0, 0, 1, 1) },
   uSunDir: { value: new THREE.Vector3(0, 1, 0) },
   uSunCol: { value: new THREE.Color(1, 1, 1) },
+  // light scattered by the haze around the sun: added to the fog colour when looking toward it
+  uFogSunDir: { value: new THREE.Vector3(0, 1, 0) },
+  uFogSunCol: { value: new THREE.Color(0, 0, 0) },
   // tree level-of-detail cross-fade: x = switch distance, y = half width of the band, z = which level is drawn (1 near, -1 far, 0 none)
   uLodFade: { value: new THREE.Vector3(30, 4, 0) },
 };
@@ -77,6 +80,8 @@ export function installHeightFog(base = 0.0, falloff = 0.055) {
 #endif`;
   THREE.ShaderChunk.fog_pars_fragment = `#ifdef USE_FOG
   uniform vec3 fogColor;
+  uniform vec3 uFogSunDir;
+  uniform vec3 uFogSunCol;
   varying float vFogDepth;
   varying vec3 vFogWorld;
   #ifdef FOG_EXP2
@@ -98,10 +103,11 @@ export function installHeightFog(base = 0.0, falloff = 0.055) {
   #else
     float fogFactor = smoothstep( fogNear, fogFar, vFogDepth );
   #endif
+  vec3 _fogV = normalize( vFogWorld - cameraPosition );
+  float _fogS = max( dot( _fogV, uFogSunDir ), 0.0 );
+  vec3 _fogC = fogColor + uFogSunCol * ( 0.35 * _fogS * _fogS + 0.65 * pow( _fogS, 8.0 ) );
   #ifdef KB_WARFOG
-    vec3 _fogC = fogColor * mix( 1.0, kbWarKeep, kbWarHidden );
-  #else
-    vec3 _fogC = fogColor;
+    _fogC *= mix( 1.0, kbWarKeep, kbWarHidden );
   #endif
   gl_FragColor.rgb = mix( gl_FragColor.rgb, _fogC, fogFactor );
 #endif`;
@@ -132,7 +138,7 @@ export function patchLit(material, opts = {}, extra = null, cacheKey = '') {
     shader.uniforms.uWindDir = G.uWindDir;
     shader.uniforms.uWindStrength = G.uWindStrength;
     shader.uniforms.uLodFade = G.uLodFade;
-    for (const k of ['uFogOn', 'uFogLight', 'uVisA', 'uVisB', 'uVisMix', 'uVisBounds', 'uOcc', 'uOccOn']) shader.uniforms[k] = G[k];
+    for (const k of ['uFogOn', 'uFogLight', 'uVisA', 'uVisB', 'uVisMix', 'uVisBounds', 'uOcc', 'uOccOn', 'uFogSunDir', 'uFogSunCol']) shader.uniforms[k] = G[k];
 
     let defs = '';
     if (o.wind) defs += `#define PATCH_WIND\n#define WIND_BEND ${o.windBend.toFixed(4)}\n#define WIND_FREQ ${o.windFreq.toFixed(3)}\n#define WIND_FLUTTER ${o.flutter.toFixed(4)}\n${o.flutter > 0 ? '#define PATCH_FLUTTER\n' : ''}`;
