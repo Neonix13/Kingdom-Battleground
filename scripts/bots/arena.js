@@ -95,7 +95,8 @@ async function playGame(i, mapId, mode, a, b) {
   side(y, 'b_two', '#e05050');
   room.hostId = 'b_one';
   room.mode = mode;
-  room.setSettings({ maxTurns: MAX_TURNS, victoryPoints: VP });
+  const set = room.setSettings({ maxTurns: MAX_TURNS, ...(VP ? { victoryPoints: VP } : {}) });
+  if (set.error) throw new Error(set.error);
   room.budget = BUDGET;
   room.startGame();
   await store.create(room);

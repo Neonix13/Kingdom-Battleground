@@ -1,7 +1,7 @@
-// Bots in the simultaneous mode (game/turns/simultaneous.js, docs/mode-simultane.md): each planning phase a bot
+// Bots in the simultaneous mode (game/turns/simultaneous.js, docs/refonte-tour.md): each planning phase a bot
 // sends its whole order set (set_orders, replace) then validates it (commit_orders).
-// Planning: every melee unit lists the contact hexes it can reach this turn without being stopped by a zone of control,
-// with the expected exchange (angle of attack, charge, the defender's automatic answer); strikes are then assigned
+// Planning: every melee unit lists the contact hexes it can reach this turn without being caught by a Riposte,
+// with the expected exchange (angle of attack, run-up of a charge, the defender hitting back, morale spent); strikes are then assigned
 // greedily so that units gang up on the same targets. Units that do not strike hold in a sensible stance facing the
 // threat, broken units fall back, shooters keep behind the line, the general stays behind his troops.
 // The tactical depth scales with profile.tactics (0..1).
@@ -17,17 +17,25 @@ const Strat = require('./strategy');
 const { rngFor, pick } = require('./rng');
 const { distanceField } = require('./pathing');
 
-const S = RULES.simultaneous;
+const S = RULES.turn;
 const parseKey = (k) => k.split(',').map(Number);
 
 function pathTo(prev, u, q, r) {
   return rules.pathFromPrev(prev, hexKey(u.q, u.r), hexKey(q, r));
 }
 
-// Automatic answer of a defender in the simultaneous mode (its stance)
-function response(t) {
-  if (t.isGeneral) return 'counter';
-  return S.stanceReaction[t.stance] || 'counter';
+// Morale a stance change takes, and whether the unit can pay for it without breaking
+const stanceCost = (u, stance) => (!stance || stance === u.stance || S.freeStances.includes(stance) ? 0 : S.stanceMorale);
+const canPay = (u, cost) => !cost || u.morale - cost >= 0;
+const isEngaged = (world, u) => (u.engagedWith || []).some(id => world.enemies.some(e => e.id === id));
+// Attacking someone else than the units it is locked with, or walking away from them
+const breakCost = (world, u, targetId) => (isEngaged(world, u) && !(targetId && u.engagedWith.includes(targetId)) ? S.disengageMorale : 0);
+
+// Morale this order is sure to spend
+function moraleCost(world, u, order) {
+  if (u.isGeneral) return 0;
+  const leaves = order.type === 'move' || (order.type === 'attack' && (u.range || 1) <= 1) || (order.path && order.path.length);
+  return stanceCost(u, order.stance) + (leaves ? breakCost(world, u, order.type === 'attack' ? order.targetId : null) : 0);
 }
 
 const isLancer = (room, u) => { const ab = room.ability(u); return !!ab && ab.type === 'anti_cavalry'; };
@@ -52,27 +60,27 @@ function firingSpot(world, profile, u, reach, targets) {
   return best;
 }
 
-// Expected exchange when u strikes e from contact hex (q, r) after a run of `run` hexes
+// Expected exchange when u strikes e from contact hex (q, r) after a run of `run` hexes, in its best stance.
+// null when it cannot attack (no stance to attack in, or not enough morale)
 function exchange(world, profile, u, e, q, r, run) {
-  const room = world.room;
-  const charge = !u.isGeneral && !B.isRanged(u) && run >= RULES.simultaneous.charge.minHexes && e.stance !== 'defense_combat';
-  const C = RULES.simultaneous.charge;
-  const vsLancer = e.typeId === RULES.simultaneous.antiCharge.lancierTypeId;
-  const extra = charge ? (vsLancer ? { attack: -RULES.simultaneous.antiCharge.attackMalus, power: 0 } : { attack: C.attack, power: C.power }) : null;
-  const useCharge = charge && !vsLancer;
-  const dealt = B.strike(world, { ...u, q, r }, e, q, r, useCharge ? extra : null);
-  let taken = 0;
-  const ans = response(e);
-  if (ans !== 'rien') {
-    const back = B.strike(world, e, { ...u, q, r, stance: u.stance, facing: hexFacing(q, r, e.q, e.r) }, e.q, e.r);
-    taken = back.expected * (ans === 'absorb' ? 0.5 : 1);
-  }
-  const dealtFrac = Math.min(1.2, dealt.expected / Math.max(1, e.vitality));
-  const takenFrac = Math.min(1.2, taken / Math.max(1, u.vitality));
+  let best = null;
+  const leave = breakCost(world, u, e.id);
   const valueRatio = unitValue(e) / Math.max(1, unitValue(u));
-  let score = 40 * dealtFrac * Math.min(2, valueRatio) - 40 * takenFrac * (0.4 + 0.6 * (profile.tactics || 0));
-  score += profile.focus * ((dealt.kill ? 35 * dealt.pHit : 0) + (e.isGeneral ? 40 : 0) + (1 - e.vitality / (e.maxVitality || 1)) * 20);
-  return { score, dealt: dealt.expected, taken, charge: useCharge, kill: dealt.kill };
+  for (const stance of new Set([u.stance, 'combat', 'charge'])) {
+    if (S.noAttackStances.includes(stance)) continue;
+    const morale = leave + stanceCost(u, stance);
+    if (!canPay(u, morale)) continue;
+    const from = { ...u, q, r, stance, facing: hexFacing(q, r, e.q, e.r) };
+    const dealt = B.strike(world, from, e, q, r, stance === 'charge' ? { power: Math.min(S.charge.max, run * S.charge.perHex) } : null);
+    const taken = B.strikeBack(world, from, e, dealt.expected);
+    const dealtFrac = Math.min(1.2, dealt.expected / Math.max(1, e.vitality));
+    const takenFrac = Math.min(1.2, taken / Math.max(1, u.vitality));
+    const risk = 40 * takenFrac * (0.4 + 0.6 * (profile.tactics || 0));
+    let score = 40 * dealtFrac * Math.min(2, valueRatio) - risk - 40 * (profile.tactics || 0) * morale / Math.max(20, u.morale);
+    score += profile.focus * ((dealt.kill ? 35 * dealt.pHit : 0) + (e.isGeneral ? 40 * dealtFrac : 0) + (1 - e.vitality / (e.maxVitality || 1)) * 20);
+    if (!best || score > best.score) best = { score, dealt: dealt.expected, risk, stance };
+  }
+  return best;
 }
 
 // { [unitId]: order } for this turn
@@ -120,6 +128,7 @@ function planOrders(room, playerId, profile) {
     }
     for (const o of opts) {
       const x = exchange(world, profile, u, o.e, o.q, o.r, o.run);
+      if (!x) continue;
       // other enemies next to the contact hex hit back too
       const others = world.enemies.filter(f => f !== o.e && !f.isFleeing && !B.isRanged(f) && hexDistance(f.q, f.r, o.q, o.r) <= 1).length;
       const te = B.terrainScore(world, o.q, o.r);
@@ -141,7 +150,8 @@ function planOrders(room, playerId, profile) {
       if (decided.has(o.u.id) || usedHex.has(hexKey(o.q, o.r)) && o.path) continue;
       const already = assigned.get(o.e.id) || 0;
       let s = o.s;
-      if (already > 0) s += already >= o.e.vitality * 1.1 ? -45 : 18 * tactics;
+      // its one defence of the turn has probably gone to the first striker
+      if (already > 0) s += already >= o.e.vitality * 1.1 ? -45 : 18 * tactics + o.x.risk * 0.5;
       if (s > bs) { bs = s; bi = i; }
     }
     if (bi < 0) break;
@@ -152,11 +162,9 @@ function planOrders(room, playerId, profile) {
     decided.add(o.u.id);
     if (o.path) usedHex.add(hexKey(o.q, o.r));
     assigned.set(o.e.id, (assigned.get(o.e.id) || 0) + o.x.dealt);
-    const order = { type: o.x.charge && o.path ? 'charge' : 'attack', targetId: o.e.id };
+    const order = { type: 'attack', targetId: o.e.id };
     if (o.path && o.path.length) order.path = o.path;
-    // in contact without a fighting stance: take one when there is speed for it (the strike itself needs none)
-    const { rng } = unitRng.get(o.u.id);
-    if (!o.path && (o.u.stance === 'repos' || o.u.stance === 'marche') && o.u.speedRemaining > 0 && rng() < profile.stance) order.stance = 'combat';
+    if (o.x.stance !== o.u.stance) order.stance = o.x.stance;
     cands.push({ unitId: o.u.id, prio: 100 + bs, order });
   }
 
@@ -179,7 +187,8 @@ function planOrders(room, playerId, profile) {
       const foes = world.enemies.filter(t => hexDistance(u.q, u.r, t.q, t.r) <= (u.speedRemaining || 0) + 1 && !t.isFleeing || inRange(world, u, u.q, u.r, t));
       const fair = foes.filter(t => (t.isGeneral
         ? blunder || profile.caution === 0 || u.force >= t.force - (profile.focus >= 1 ? 1 : 2)
-        : profile.caution <= 1 || t.vitality < t.maxVitality * 0.35 || t.isFleeing || !troops.length));
+        : profile.caution <= 1 || t.vitality < t.maxVitality * 0.35 || t.isFleeing || !troops.length
+          || (tactics > 0 && u.vitality > u.maxVitality * 0.4 && T.meleeThreat(world, t.q, t.r).n <= 2)));
       if (fair.length && !profile.hold) {
         const t = fair.slice().sort((a, b) => B.targetScore(world, profile, u, b, u.q, u.r) - B.targetScore(world, profile, u, a, u.q, u.r))[0];
         cands.push({ unitId: u.id, prio: 95, order: { type: 'attack', targetId: t.id, ...abilityOrder } });
@@ -257,7 +266,7 @@ function planOrders(room, playerId, profile) {
         if (ts.length) {
           const t = ts.slice().sort((a, b) => B.targetScore(world, profile, u, b, u.q, u.r) - B.targetScore(world, profile, u, a, u.q, u.r))[0];
           cands.push({ unitId: u.id, prio: 100 + B.targetScore(world, profile, u, t, u.q, u.r), order: { type: 'attack', targetId: t.id } });
-        } else if (u.stance !== 'defense_distance' && u.speedRemaining > 0) cands.push({ unitId: u.id, prio: 45, order: { type: 'hold', stance: 'defense_distance' } });
+        } else if (u.stance !== 'defense_distance') cands.push({ unitId: u.id, prio: 45, order: { type: 'hold', stance: 'defense_distance' } });
         continue;
       }
       const dest = reach.size ? B.approachDest(world, profile, u, reach, asg, null) : null;
@@ -273,7 +282,11 @@ function planOrders(room, playerId, profile) {
         const spot = firingSpot(world, profile, u, reach, targets);
         const path = spot && pathTo(prev, u, spot.q, spot.r);
         if (path && path.length) {
-          cands.push({ unitId: u.id, prio: 90 + spot.s * 0.1, order: { type: 'move', path } });
+          const there = targets.filter(t => inRange(world, u, spot.q, spot.r, t))
+            .sort((a, b) => B.targetScore(world, profile, u, b, spot.q, spot.r) - B.targetScore(world, profile, u, a, spot.q, spot.r))[0];
+          const order = { type: 'attack', targetId: there.id, path };
+          if (S.noAttackStances.includes(u.stance)) order.stance = B.attackStance(u);
+          cands.push({ unitId: u.id, prio: 90 + spot.s * 0.1, order });
           continue;
         }
       }
@@ -293,13 +306,13 @@ function planOrders(room, playerId, profile) {
         if (!blunder) assigned.set(t.id, (assigned.get(t.id) || 0) + B.strike(world, u, t, u.q, u.r).expected);
         const order = { type: 'attack', targetId: t.id };
         const st = B.attackStance(u);
-        if (st && st !== u.stance && u.speedRemaining > 0 && rng() < profile.stance) order.stance = st;
+        if (st && (S.noAttackStances.includes(u.stance) || (st !== u.stance && u.stance === 'repos' && rng() < profile.stance))) order.stance = st;
         cands.push({ unitId: u.id, prio: 100 + B.targetScore(world, profile, u, t, u.q, u.r), order });
         continue;
       }
-      // nothing to shoot: wait for the enemy in ranged defence (reaction fire) when it is coming
+      // nothing to shoot: wait for the enemy in ranged defence when it is coming
       const close = world.enemies.length && Math.min(...world.enemies.map(e => hexDistance(e.q, e.r, u.q, u.r))) <= 7;
-      if (close && tactics > 0 && u.stance !== 'defense_distance' && u.speedRemaining > 0 && rng() < profile.stance) {
+      if (close && tactics > 0 && u.stance !== 'defense_distance' && world.enemies.some(B.isRanged) && rng() < profile.stance) {
         cands.push({ unitId: u.id, prio: 45, order: { type: 'hold', stance: 'defense_distance' } });
         continue;
       }
@@ -310,16 +323,14 @@ function planOrders(room, playerId, profile) {
 
     // ---------- melee units without a strike: hold the line or advance with the army ----------
     const threat = T.meleeThreat(world, u.q, u.r);
-    const nearest = world.enemies.length ? Math.min(...world.enemies.map(e => hexDistance(e.q, e.r, u.q, u.r))) : Infinity;
     const objective = objectives.get(u.id);
     if (objective && objective.q === u.q && objective.r === u.r && objective.hold !== false && objective.kind !== 'scout' && objective.kind !== 'flank') {
       const hold = holdOrder(world, profile, u, rng, threat, objective.stance);
       if (hold) cands.push({ unitId: u.id, prio: 55, order: hold });
       continue;
     }
-    // the enemy can reach us next turn and we did not find a good strike: brace (stance + facing) instead of walking
-    // into its charge, unless an objective calls
-    if (!objective && tactics > 0 && !B.isRanged(u) && threat.n > 0 && (defensive || nearest <= 3)) {
+    // outnumbered and within their reach without a good strike: brace (stance + facing), unless an objective calls
+    if (!objective && tactics > 0 && !B.isRanged(u) && threat.n > 0 && defensive) {
       const hold = holdOrder(world, profile, u, rng, threat);
       if (hold) cands.push({ unitId: u.id, prio: 58, order: hold });
       continue;
@@ -327,15 +338,6 @@ function planOrders(room, playerId, profile) {
     const goal = objective || (blunder ? world.enemyGuess : B.armyGoal(world));
     if (!goal) continue;
     const prio = objective ? (objective.kind === 'post' ? 66 : 60) : 20 + hexDistance(u.q, u.r, goal.q, goal.r) * 0.1;
-    // Long walk with no enemy in sight: march stance (the change costs this turn's speed, the stance pays back)
-    if (!world.enemies.length && u.stance && u.stance !== 'marche' && u.speedRemaining > 0 && hexDistance(u.q, u.r, goal.q, goal.r) > 6 && rng() < profile.stance) {
-      const slow = { ...u, speedRemaining: (u.speedRemaining || 0) - S.stanceCost };
-      const r2 = B.reachFrom(world, slow, true);
-      const d2 = r2.dist.size ? B.approachDest(world, profile, slow, r2.dist, goal, null) : null;
-      const p2 = d2 && pathTo(r2.prev, slow, d2.q, d2.r);
-      cands.push({ unitId: u.id, prio, order: p2 && p2.length ? { type: 'move', path: p2, stance: 'marche' } : { type: 'hold', stance: 'marche' } });
-      continue;
-    }
     if (!reach.size) continue;
     // Advance: keep together (no unit far ahead of the army) and do not end next to enemy melee units in the open
     let limit = null;
@@ -345,6 +347,11 @@ function planOrders(room, playerId, profile) {
       if (vals.length > 1) limit = vals.reduce((s, v) => s + v, 0) / vals.length - profile.cohesion;
     }
     let dest = B.approachDest(world, profile, u, reach, goal, limit);
+    // whoever strikes first takes almost no loss: wait out of their reach until they come, but not forever
+    if (dest && tactics > 0 && room.turn % 4 && !B.isRanged(u) && T.meleeThreat(world, dest.q, dest.r).n > 0) {
+      const safe = new Map([...reach].filter(([k]) => { const [q, r] = parseKey(k); return !T.meleeThreat(world, q, r).n; }));
+      dest = safe.size ? B.approachDest(world, profile, u, safe, goal, limit) : null;
+    }
     if (dest && tactics > 0 && world.enemies.length && !objective) {
       // approaching the enemy: stop where its melee units cannot reach us with a run-up, in a fighting stance
       const t2 = T.meleeThreat(world, dest.q, dest.r);
@@ -370,14 +377,16 @@ function planOrders(room, playerId, profile) {
   const check = room.turns.validateOrder;
   for (const c of cands) {
     let order = c.order;
+    const u = room.findUnit(c.unitId);
+    // never break its own morale: do without the stance, or without the order
+    if (!canPay(u, moraleCost(world, u, order))) {
+      const { stance, ...bare } = order;
+      order = bare;
+      if (!canPay(u, moraleCost(world, u, order))) continue;
+      if (order.type === 'hold' && order.facing == null && !order.unitAbility) continue;
+    }
     if (check) {
-      let res = check(room, playerId, room.findUnit(c.unitId), order);
-      // too costly with the stance / facing change: drop them and keep the move
-      if ((res.error || !res.order) && (order.stance || order.facing != null) && order.type !== 'hold') {
-        const { stance, facing, ...bare } = order;
-        res = check(room, playerId, room.findUnit(c.unitId), bare);
-        order = bare;
-      }
+      const res = check(room, playerId, u, order);
       if (res.error || !res.order) continue;
     }
     out[c.unitId] = order;
@@ -390,12 +399,11 @@ function planOrders(room, playerId, profile) {
 function holdOrder(world, profile, u, rng, threat, prefer = null) {
   const order = { type: 'hold' };
   const room = world.room;
-  if (u.speedRemaining > 0 && rng() < profile.stance) {
-    // a post imposes its stance; otherwise brace against cavalry, leave march / rest, stop charging when threatened
+  if (rng() < profile.stance) {
+    // a post imposes its stance; otherwise brace against cavalry, leave march / rest
     let want = prefer;
     if (!want && threat.cavalry > 0 && !isLancer(room, u)) want = 'defense_combat';
     else if (!want && (u.stance === 'marche' || u.stance === 'repos')) want = 'combat';
-    else if (!want && u.stance === 'charge' && threat.n > 0) want = 'defense_combat';
     if (want && want !== u.stance) order.stance = want;
   }
   const tactics = profile.tactics || 0;

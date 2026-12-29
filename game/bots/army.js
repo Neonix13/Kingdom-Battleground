@@ -5,10 +5,10 @@ const { pick } = require('./rng');
 
 // Weighted compositions for the optimized style: a front line, shooters, shock troops, sometimes a spy
 const COMPOSITIONS = [
-  { name: 'Ligne de phalanges', weights: { phalange: 4, lancier: 2, archer_elite: 3, archer: 2, cavalier_lourd: 2, espion: 1 } },
-  { name: 'Cavalerie de choc', weights: { cavalier_lourd: 4, cavalier_leger: 3, lancier: 3, soldats: 2, archer: 2, char: 1 } },
-  { name: 'Pluie de flèches', weights: { archer_elite: 4, archer: 3, phalange: 3, soldats: 2, cavalier_leger: 1, espion: 1 } },
-  { name: 'Infanterie lourde', weights: { soldats: 4, phalange: 3, lancier: 2, assassin: 1, archer: 2, cavalier_leger: 1 } },
+  { name: 'Ligne de phalanges', weights: { phalange: 4, lancier: 3, soldats: 2, cavalier_lourd: 2, archer_elite: 1, espion: 1 } },
+  { name: 'Cavalerie de choc', weights: { cavalier_lourd: 4, cavalier_leger: 3, lancier: 3, soldats: 3, char: 1 } },
+  { name: 'Pluie de flèches', weights: { archer_elite: 3, phalange: 3, soldats: 3, lancier: 2, cavalier_leger: 1 } },
+  { name: 'Infanterie lourde', weights: { soldats: 4, phalange: 3, lancier: 3, assassin: 1, cavalier_leger: 1 } },
 ];
 
 const RANGED = ['archer', 'archer_elite'];

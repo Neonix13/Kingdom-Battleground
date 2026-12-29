@@ -135,14 +135,14 @@ function defendPosts(world, profile, pos, out) {
   // a bâtisseur closes the main gate with chevaux de frise on its outer edge
   const builder = gate && free.find(u => u.typeId === 'batisseurs' && !out.has(u.id));
   if (builder && reachableFor(builder, gate)) take(builder, gate, { build: true, toward: foe });
-  // infantry holds the gates, the main gate first, in Défense de combat
+  // infantry holds the gates, the main gate first, in Riposte (Défense de combat in the turn-based mode, which has no Riposte)
   const gates = intel.gates.slice().sort((a, b) => hexDistance(a.q, a.r, anchor.q, anchor.r) - hexDistance(b.q, b.r, anchor.q, anchor.r));
   const foot = free.filter(u => isFoot(u) && !isRanged(u) && !special(u) && !out.has(u.id))
     .sort((a, b) => (b.defense || 0) + (b.armor || 0) - (a.defense || 0) - (a.armor || 0));
   for (const g of gates.slice(0, 3)) {
     if (taken.has(hexKey(g.q, g.r))) continue;
     const u = foot.filter(x => !out.has(x.id)).sort((a, b) => hexDistance(a.q, a.r, g.q, g.r) - hexDistance(b.q, b.r, g.q, g.r))[0];
-    if (u && reachableFor(u, g)) take(u, g, { stance: 'defense_combat' });
+    if (u && reachableFor(u, g)) take(u, g, { stance: room.mode === 'simultaneous' ? 'riposte' : 'defense_combat' });
   }
   // shooters on the wall walk near the main gate
   const walk = [...intel.ramparts].map(parseKey).map(([q, r]) => ({ q, r }))

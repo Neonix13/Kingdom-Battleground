@@ -21,7 +21,7 @@ const PROFILES = {
   veteran: {
     id: 'veteran', label: 'Vétéran', delay: 1000, mistake: 0.08, focus: 0.6, terrain: 0.5, cohesion: 6,
     stance: 0.75, ability: 0.8, motivate: 0.8, objectives: 1, caution: 2, holdIfWeaker: false, retreatRanged: true,
-    army: 'template', budgetUse: 1, tactics: 0.5,
+    army: 'optimized', budgetUse: 1, tactics: 0.7,
   },
   stratege: {
     id: 'stratege', label: 'Stratège', delay: 800, mistake: 0, focus: 1, terrain: 1, cohesion: 3,

@@ -26,15 +26,20 @@ function exposure(u, q, r, facing, stance, eq, er) {
   return table[off] || 0;
 }
 
-// Reach of a melee unit when every hex next to a visible enemy (not already next to it) is a stop: the unit can only
-// end its move there. Returns contact candidates { key, q, r, cost, path, adj: [enemy] } and the free reach.
+// Hexes a melee unit can strike from. Walking past enemies is free, except next to a visible unit in Riposte (not
+// already next to it): the walk ends there. Returns contact candidates { key, q, r, cost, path, adj: [enemy] } and the free reach.
 function contactReach(world, u, budget) {
   const room = world.room;
   const start = hexKey(u.q, u.r);
   const already = new Set(world.enemies.filter(e => hexDistance(e.q, e.r, u.q, u.r) <= 1).map(e => e.id));
-  const stopAt = new Map();
+  const stopAt = new Map(), beside = new Map();
   for (const e of world.enemies) {
-    if (already.has(e.id)) continue;
+    for (const [dq, dr] of rules.DIRS) {
+      const k = hexKey(e.q + dq, e.r + dr);
+      if (!beside.has(k)) beside.set(k, []);
+      beside.get(k).push(e);
+    }
+    if (already.has(e.id) || e.stance !== 'riposte' || e.isFleeing) continue;
     for (const [dq, dr] of rules.DIRS) {
       const k = hexKey(e.q + dq, e.r + dr);
       if (!stopAt.has(k)) stopAt.set(k, []);
@@ -50,8 +55,13 @@ function contactReach(world, u, budget) {
     start: { q: u.q, r: u.r }, maxCost: budget, minStep: rules.hasFullSpeed(u) && budget === u.speedRemaining, mounted,
     hexAt, segAt, blocked: (k) => world.blocked(k) || stopAt.has(k),
   });
-  // contact hexes: one step from the free reach
   const contacts = new Map();
+  for (const [k, cost] of dist) {
+    if (k === start || !beside.has(k)) continue;
+    const [q, r] = parseKey(k);
+    contacts.set(k, { key: k, q, r, cost, from: null, adj: beside.get(k) });
+  }
+  // next to a Riposte: one step from the free reach
   for (const [k, c] of dist) {
     const [q, r] = parseKey(k);
     for (const [dq, dr] of rules.DIRS) {
@@ -70,9 +80,9 @@ function contactReach(world, u, budget) {
   }
   const out = [];
   for (const c of contacts.values()) {
-    const head = c.from === start ? [] : rules.pathFromPrev(prev, start, c.from);
-    if (head == null) continue;
-    out.push({ ...c, path: [...head, [c.q, c.r]] });
+    const path = rules.pathFromPrev(prev, start, c.from || c.key);
+    if (path == null) continue;
+    out.push({ ...c, path: c.from ? [...path, [c.q, c.r]] : path });
   }
   return { contacts: out, free: dist, prev };
 }

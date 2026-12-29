@@ -77,18 +77,20 @@ function strike(world, a, t, fq, fr, extra = null) {
   return { pHit, dmg, expected: dmg, kill: dmg >= t.vitality, duel: false };
 }
 
+// Losses of a when t answers its blow with the men it has left
+function strikeBack(world, a, t, dealt) {
+  if (dealt >= t.vitality) return 0;
+  return strike(world, { ...t, vitality: t.vitality - dealt }, a, t.q, t.r).expected;
+}
+
 function targetScore(world, profile, a, t, fq, fr) {
   const s = strike(world, a, t, fq, fr);
   let score = 10 + Math.min(100, (s.expected / Math.max(1, t.vitality)) * 100);
-  // melee: the defender hits back (it counters in classic mode; in simultaneous mode its stance decides)
+  // melee: the defender hits back
   const tactics = profile.tactics || 0;
   if (tactics > 0 && !s.duel && hexDistance(fq, fr, t.q, t.r) === 1 && !t.isFleeing) {
-    const ans = world.room.mode === 'simultaneous' ? (t.isGeneral ? 'counter' : (RULES.simultaneous.stanceReaction[t.stance] || 'counter')) : 'counter';
-    if (ans !== 'rien') {
-      const back = strike(world, t, { ...a, q: fq, r: fr, facing: hexFacing(fq, fr, t.q, t.r) }, t.q, t.r);
-      const taken = back.expected;
-      score -= Math.min(100, taken / Math.max(1, a.vitality) * 100) * 0.6 * tactics;
-    }
+    const back = strikeBack(world, { ...a, q: fq, r: fr, facing: hexFacing(fq, fr, t.q, t.r) }, t, s.expected);
+    score -= Math.min(100, back / Math.max(1, a.vitality) * 100) * 0.6 * tactics;
   }
   score += profile.focus * ((1 - t.vitality / (t.maxVitality || t.vitality || 1)) * 40 + (s.kill ? 60 * s.pHit : 0) + (t.isGeneral ? 80 : 0) + (t.isFleeing ? 10 : 0));
   score += unitValue(t) / 100;
@@ -477,5 +479,5 @@ function chooseDefense(room, attackId, pending, profile) {
 module.exports = {
   planBattleStep, chooseDefense, strike, reachFrom, USABLE_ABILITIES,
   // helpers shared with the simultaneous planner
-  abilityStep, assignObjectives, armyGoal, approachDest, targetScore, terrainScore, attackStance, nearestEnemy, isRanged, unitAbilityPlan,
+  abilityStep, assignObjectives, armyGoal, approachDest, targetScore, strikeBack, terrainScore, attackStance, nearestEnemy, isRanged, unitAbilityPlan,
 };
