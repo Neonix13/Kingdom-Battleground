@@ -210,7 +210,9 @@ export function createPost(renderer, scene, camera) {
   const rt = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: 4 });
   rt.depthTexture = new THREE.DepthTexture(size.x, size.y);
   const composer = new EffectComposer(renderer, rt);
-  if (!composer.renderTarget2.depthTexture) composer.renderTarget2.depthTexture = new THREE.DepthTexture(size.x, size.y);
+  // own depth texture: a cloned one shares its GPU texture with the first target, and reading it while drawing into the
+  // other target is a feedback loop (black frame without multisampling)
+  composer.renderTarget2.depthTexture = new THREE.DepthTexture(size.x, size.y);
   const renderPass = new RenderPass(scene, camera);
   const dof = new DofPass(() => renderPass.camera);
   const bloom = new UnrealBloomPass(new THREE.Vector2(size.x / 2, size.y / 2), 0.35, 0.45, 2.4);
