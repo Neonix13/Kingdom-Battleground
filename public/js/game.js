@@ -2615,7 +2615,7 @@ window.gameBridge = {
   setStanceAt(unit, n) { if (window.KBSim && KBSim.setStanceAt) KBSim.setStanceAt(unit, n); },
   stanceSteps(unit) { return window.KBSim && KBSim.active() && KBSim.stanceSteps ? KBSim.stanceSteps(unit) : null; },
   simOrderOf(unit) { return window.KBSim && KBSim.orderOf ? KBSim.orderOf(unit) : null; },
-  orientCosts() { const S = KBRules.RULES.simultaneous || {}; return { facing: S.facingCost ?? 1, stance: S.stanceCost ?? 1 }; },
+  orientCosts() { return { facing: 0, stance: window.KBSim && KBSim.active() ? 0 : KBRules.RULES.sequential.stanceCost }; },
   stanceChoices() { return stanceList.map((id) => { const st = stanceStyle(id); return { id, svg: st.svg, color: st.c, name: st.name }; }); },
   stanceIconSvg(id, size, color) { return stanceIconSvg(id, size, color); },
   // Path preview through the waypoints: { path (origin included), costs (cumulative), cost } or null

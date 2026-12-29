@@ -196,9 +196,9 @@ test('solo : create_solo, armée, déploiement et bataille contre l\'IA sans blo
 const PAIRS = [['recrue', 'veteran'], ['veteran', 'stratege'], ['stratege', 'recrue'], ['stratege', 'stratege']];
 
 for (const roundTrip of [false, true]) {
-  test(`IA contre IA : parties complètes sans erreur ni blocage${roundTrip ? ' (sérialisation)' : ''}`, { timeout: 180000 }, async () => {
-    let n = 0;
-    for (const [a, b] of PAIRS) {
+  PAIRS.forEach(([a, b], pair) => {
+    test(`IA contre IA : parties complètes sans erreur ni blocage, ${a}/${b}${roundTrip ? ' (sérialisation)' : ''}`, { timeout: 180000 }, async () => {
+      let n = pair * 10;
       for (const mapId of ['test-small', 'default']) {
         let h, room;
         for (let attempt = 0; attempt < 4; attempt++) {
@@ -216,7 +216,7 @@ for (const roundTrip of [false, true]) {
         assert.deepEqual(h.errors, []);
         assert.ok(room.stats && Object.values(room.stats.players).some(p => p.damageDealt > 0 || p.kills > 0) || room.endReason === 'max_turns', 'les armées se sont affrontées');
       }
-    }
+    });
   });
 }
 

@@ -108,12 +108,12 @@ test('simultané : une attaque au corps à corps peut suivre un chemin choisi av
   assert.deepEqual([A.q, A.r], [6, 2], 'le chemin est suivi (pas la ligne droite vers la cible)');
 });
 
-test('simultané : le contact avec la cible arrête le chemin et déclenche la mêlée', () => {
+test('simultané : une route choisie est suivie jusqu\'au bout, même au contact de la cible', () => {
   const { room, A, B, T } = simSetup();
   put(room, A, 4, 4); put(room, B, 7, 4);
-  assert.ok(T.setOrders(room, 'p0', { [A.id]: { type: 'charge', targetId: B.id, path: [[5, 4], [6, 4], [6, 3]] } }).ok);
+  assert.ok(T.setOrders(room, 'p0', { [A.id]: { type: 'attack', targetId: B.id, path: [[5, 4], [6, 4], [7, 3]] } }).ok);
   const res = T.resolve(room, 1);
-  assert.deepEqual([A.q, A.r], [6, 4]);
+  assert.deepEqual(events(res).filter(e => e.k === 'move' && e.u === A.id).length, 3);
   assert.ok(events(res).some(e => e.k === 'combat'), 'mêlée');
 });
 

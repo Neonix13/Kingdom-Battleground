@@ -132,7 +132,7 @@ for (const roundTrip of [false, true]) {
     // the planning timer resolves the turn with the orders given so far
     const [, ] = troops(gs2);
     await a3.send('set_orders', { orders: { [a1.id]: { type: 'move', path: step({ q: a1.q + 2, r: a1.r }, 1) } } });
-    h.clock.set(ps2.endsAt + 1);
+    h.clock.set(s.last('planning_start').endsAt + 1);
     await h.protocol.tick(aSession.roomCode);
     assert.ok(a3.last('planning_timeout'));
     assert.equal(a3.last('resolution').turn, 2);
@@ -143,7 +143,7 @@ for (const roundTrip of [false, true]) {
     await b2.close();
     await a3.send('commit_orders');
     assert.equal(a3.last('game_state').turn, 3, 'B vient de partir : on l\'attend');
-    const startsAt = a3.last('planning_start').startsAt;
+    const startsAt = s.last('planning_start').startsAt;
     h.clock.set(Math.max(h.clock.now(), startsAt) + h.protocol.config.absentTurnMs - 10);
     await h.protocol.tick(aSession.roomCode);
     assert.equal(a3.last('game_state').turn, 3, 'l\'absence compte à partir du début de la planification');

@@ -1,5 +1,5 @@
-// Simultaneous mode: every player plans secret orders at the same time, then all orders resolve together, tick by tick
-// (game/rules/resolve.js). Rules: docs/mode-simultane.md. State lives in room.sim (plain JSON, serialized as-is).
+// Simultaneous mode: every player plans secret orders at the same time, then the units act one by one, in the order of
+// initiative (game/rules/resolve.js). Rules: docs/refonte-tour.md. State lives in room.sim (plain JSON, serialized as-is).
 //
 // ---- Protocol (game/protocol.js) ----
 // Room settings (lobby, host only): mode 'simultaneous' (set_mode), settings.planningTimer (s, 0 = none, else 15-600,
@@ -8,14 +8,15 @@
 // Actions (battle phase, players only):
 //   set_orders     { orders: { [unitId]: order | null }, replace?: bool, turn? }   replace = the whole set (default: merge, null clears)
 //                  order = { type: 'move', path: [[q, r], ...] (first step to destination, origin excluded) }
-//                  attack / charge orders may carry the same kind of path (route followed before engaging)
-//                        | { type: 'attack' | 'charge', targetId }     (target visible when ordered; shooters fire, melee units close in)
+//                  attack orders may carry the same kind of path (route followed before engaging)
+//                        | { type: 'attack', targetId }     (target visible when ordered; shooters fire, melee units close in; refused when
+//                          the stance it will have then is Riposte or Défense au combat)
 //                        | { type: 'hold' } | { type: 'motivate' }     (motivate: generals)
-//                        + optional stance: stanceId (-2 speed), facing: 0-5 (-1 speed, applied at the end), ability: { targetId? } (generals)
-//                        + optional stanceAt: n (with stance and a path: the stance changes after the n-th step instead of at tick 0)
-//                        + optional stanceSteps: [{ at: n, stance }] (with a path: several changes, each after its step, -2 speed each)
+//                        + optional stance: stanceId (-10 morale, Repos free), facing: 0-5 (applied at the end), ability: { targetId? } (generals)
+//                        + optional stanceAt: n (with stance and a path: the stance changes after the n-th step instead of first)
+//                        + optional stanceSteps: [{ at: n, stance }] (with a path: several changes, each after its step, paid when taken)
 //                        + optional unitAbility: { kind: 'sabotage'|'build'|'vanish', q?, r?, build? } (espion, bâtisseurs, assassin;
-//                          ability cost in speed, applied at the start of the resolution)
+//                          ability cost in speed, applied when the unit acts)
 //                  -> orders_update { turn, orders, committed }   (to the sender only)
 //   commit_orders  {}  -> commit_status to everyone; when every living player has committed (or is absent for
 //                         absentTurnMs), or when the planning timer expires, the turn resolves.
@@ -36,7 +37,7 @@ const rules = require('../rules');
 const { hexDistance, hexKey, segmentEdgeKey } = require('../HexUtils');
 
 const { RULES } = rules;
-const ORDER_TYPES = ['move', 'attack', 'charge', 'hold', 'motivate'];
+const ORDER_TYPES = ['move', 'attack', 'hold', 'motivate'];
 const MARCH_MAX_STEPS = 200;
 
 function alivePlayers(room) {
@@ -55,11 +56,22 @@ function beginRound(room, first) {
   sim.marchPaused = {};
   for (const p of alivePlayers(room)) {
     for (const u of p.units) {
-      if (!first) room._applyTurnRegen(u);
       room._initUnitSpeedForTurn(u);
     }
   }
   if (!first) prefillMarches(room);
+}
+
+// End of the resolution: morale, men and armour come back; a routed unit with morale again obeys its player
+function recover(room) {
+  for (const p of room.players) {
+    for (const u of p.units) {
+      if (u.q === null) continue;
+      room._applyTurnRegen(u);
+      room._checkRout(u);
+      if (u.isFleeing && u.morale >= 1 && !room.isLeaderless(u)) u.isFleeing = false;
+    }
+  }
 }
 
 // Standing marches become this turn's move orders.
@@ -105,7 +117,6 @@ const isInt = (v) => Number.isInteger(v);
 
 // Normalized order or { error }. Paths are checked by step cost only: units on the way are a matter for the resolution.
 function validateOrder(room, playerId, unit, raw) {
-  const S = RULES.simultaneous;
   if (!raw || typeof raw !== 'object' || !ORDER_TYPES.includes(raw.type)) return { error: 'Ordre invalide.' };
   if (unit.isFleeing) return { error: `${unit.name} est en fuite.` };
   // a stance on a step of a march (stanceAt): one of the route's stance changes, taken and paid in the turn the walk
@@ -122,14 +133,11 @@ function validateOrder(room, playerId, unit, raw) {
   if (raw.stance != null && raw.stance !== unit.stance) {
     if (unit.isGeneral) return { error: 'Les généraux n\'ont pas de posture.' };
     if (!hasStance(room, raw.stance)) return { error: 'Posture invalide.' };
-    if (budget <= 0) return { error: 'Plus de vitesse disponible pour changer de posture.' };
     order.stance = raw.stance;
-    budget = Math.max(0, rules.snap(budget - S.stanceCost));
   }
   if (raw.facing != null) {
     if (!isInt(raw.facing) || raw.facing < 0 || raw.facing > 5) return { error: 'Orientation invalide.' };
     order.facing = raw.facing;
-    budget = Math.max(0, rules.snap(budget - S.facingCost));
   }
   if (raw.ability) {
     if (!unit.isGeneral || !unit.activeAbility) return { error: 'Pas de capacité active.' };
@@ -162,14 +170,13 @@ function validateOrder(room, playerId, unit, raw) {
     order.unitAbility = out;
     budget = Math.max(0, rules.snap(budget - ab.cost));
   }
-  // an attack / charge order may carry a route: a shooter walks it to its firing position (it fires as soon as the
-  // target is in range); a melee unit follows it first, then closes in on its target
-  const routed = (order.type === 'attack' || order.type === 'charge') && Array.isArray(raw.path) && raw.path.length > 0;
+  // an attack order may carry a route, followed first
+  const routed = order.type === 'attack' && Array.isArray(raw.path) && raw.path.length > 0;
   // march: a move whose route goes beyond this turn's budget — this turn walks the part the budget pays for,
   // the rest (order.marchRest) carries over to the next plannings (prefilled, see beginRound)
   const march = order.type === 'move' && raw.march === true;
-  // stance changes along the route: [{ at: n, stance }] (after the n-th step of the whole route; each one costs
-  // stanceCost, paid in the turn it happens)
+  // stance changes along the route: [{ at: n, stance }] (after the n-th step of the whole route; each one is
+  // paid when it happens)
   let steps = null;
   if (raw.stanceSteps != null && (order.type === 'move' || routed)) {
     if (unit.isGeneral) return { error: 'Les généraux n\'ont pas de posture.' };
@@ -201,37 +208,22 @@ function validateOrder(room, playerId, unit, raw) {
     }
     const fresh = (b) => b > 0 && b === unit.speedRemaining && rules.hasFullSpeed(unit);
     const fit = (b) => { let f = -1; cum.forEach((c, i) => { if (c <= b + 1e-9 || (i === 0 && fresh(b))) f = i + 1; }); return f; };
-    const stepCost = S.stanceCost;
     if (march) {
-      // the changes paid this turn are those on the part walked this turn
-      // (in order: a change is paid when the walk still reaches it once paid; otherwise the walk stops just before it, so
-      // the part walked never costs more than the speed left)
-      let n = 0, fitted = 0;
-      for (;;) {
-        fitted = fit(Math.max(0, rules.snap(budget - n * stepCost)));
-        const next = steps && steps[n];
-        if (!next || next.at > fitted) break;
-        if (fit(Math.max(0, rules.snap(budget - (n + 1) * stepCost))) >= next.at) { n++; continue; }
-        fitted = next.at - 1;
-        break;
-      }
-      budget = Math.max(0, rules.snap(budget - n * stepCost));
+      const fitted = fit(budget);
       if (fitted < 1) return { error: 'Pas assez de vitesse pour avancer ce tour.' };
       order.path = out.slice(0, fitted);
       if (fitted < out.length) order.marchRest = out.slice(fitted);
     } else {
-      if (steps) budget = Math.max(0, rules.snap(budget - steps.length * stepCost));
       const minStep = out.length === 1 && fresh(budget);
       if (cost > budget + 1e-9 && !minStep) return { error: `Chemin trop long (coût ${cost}, vitesse ${budget}).` };
       order.path = out;
     }
     if (steps) order.stanceSteps = steps;
   }
-  if (order.type === 'attack' || order.type === 'charge') {
+  if (order.type === 'attack') {
     const target = typeof raw.targetId === 'string' ? room.findUnit(raw.targetId) : null;
     if (!target || target.playerId === playerId || target.q === null || !room.canSee(playerId, target)) return { error: 'Cible introuvable.' };
     if (room.areAllies(playerId, target.playerId)) return { error: 'Impossible d\'attaquer un allié.' };
-    if (order.type === 'charge' && (unit.range || 1) > 1) return { error: 'Les tireurs ne chargent pas.' };
     order.targetId = target.id;
   } else if (order.type === 'motivate') {
     if (!unit.isGeneral) return { error: 'Seul un général peut motiver.' };
@@ -240,6 +232,11 @@ function validateOrder(room, playerId, unit, raw) {
     if (!order.path || !isInt(raw.stanceAt) || raw.stanceAt < 1 || raw.stanceAt > order.path.length + (order.marchRest ? order.marchRest.length : 0)) return { error: 'Étape de changement de posture invalide.' };
     if (raw.stanceAt <= order.path.length) order.stanceAt = raw.stanceAt;
     else order.stanceAt = order.path.length;
+  }
+  if (order.type === 'attack' && !unit.isGeneral) {
+    const changes = [...(order.stance ? [{ at: order.stanceAt || 0, stance: order.stance }] : []), ...(steps || [])].sort((a, b) => a.at - b.at);
+    const stance = changes.length ? changes[changes.length - 1].stance : unit.stance;
+    if (RULES.turn.noAttackStances.includes(stance)) return { error: `${unit.name} ne peut pas attaquer dans cette posture.` };
   }
   if (order.type === 'hold' && !order.stance && order.facing == null && !order.ability && !order.unitAbility) return { order: null };
   return { order };
@@ -334,6 +331,7 @@ const simultaneous = {
     updateMarches(room, sim.orders);
 
     if (room.phase === 'battle') {
+      recover(room);
       for (const p of alivePlayers(room)) room.onPlayerTurnEnd(p.id);
       for (const p of room.players) {
         for (const u of p.units) {

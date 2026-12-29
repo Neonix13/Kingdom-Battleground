@@ -1435,7 +1435,7 @@ class GameRoom {
 
   _initUnitSpeedForTurn(unit) {
     if (unit.q === null) return;
-    if (unit.isFleeing) {
+    if (unit.isFleeing && this.mode !== 'simultaneous') {
       unit.speedRemaining = unit.turnSpeed = Math.floor(unit.speed / 2);
       return;
     }
@@ -1562,7 +1562,7 @@ class GameRoom {
     if (unit.isFleeing) return { error: 'Unité en fuite.' };
     if (unit.speedRemaining <= 0) return { error: 'Plus de vitesse disponible pour changer de posture.' };
     if (unit.stance === stanceId) return { error: 'Déjà dans cette posture.' };
-    unit.speedRemaining = Math.max(0, rules.snap(unit.speedRemaining - rules.RULES.simultaneous.stanceCost));
+    unit.speedRemaining = Math.max(0, rules.snap(unit.speedRemaining - rules.RULES.sequential.stanceCost));
     unit.stance = stanceId;
     this._record('stance', { u: unit.id, s: stanceId });
     return { ok: true };
@@ -1598,7 +1598,7 @@ class GameRoom {
         t.isFleeing = false;
       } else if (success) {
         t.morale = Math.min(t.maxMorale, t.morale + moralGain);
-        if (t.isFleeing && t.morale >= 0) t.isFleeing = false;
+        if (t.isFleeing && t.morale >= 1) t.isFleeing = false;
       }
     }
 
@@ -1606,7 +1606,7 @@ class GameRoom {
     const rallied = [];
     if (success) {
       for (const t of strays) {
-        t.morale = Math.max(0, t.morale);
+        t.morale = Math.max(1, t.morale);
         t.isFleeing = false;
         t.speedRemaining = 0;
         t.hasMoved = true;

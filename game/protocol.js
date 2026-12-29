@@ -513,7 +513,7 @@ function createProtocol({ store, transport, scheduler = null, now = Date.now, co
     emitBuild(tx, 'all', (r) => resolutionMessage(room, r, tx.t, live));
     room.sim.playback = { ...live, ...stored };
     if (room.phase === 'battle') {
-      planningStartFlow(tx, tx.t + res.durationMs, ends);
+      planningStartFlow(tx, (room.spectators || []).length ? tx.t + res.durationMs : Math.max(...room.players.filter(p => ends[p.id] != null).map(p => ends[p.id])), ends);
       room._recordKeyframe();
     }
     gameOverFlow(tx);

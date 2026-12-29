@@ -28,22 +28,6 @@ function room3(players, settings = {}, mode = 'simultaneous') {
 const unitsOf = (room, pid) => { const p = room.getPlayer(pid); return { general: p.units.find((u) => u.isGeneral), troops: p.units.filter((u) => !u.isGeneral) }; };
 const place = (room, u, q, r) => { u.q = q; u.r = r; room._rebuildUnitMap(); room._initUnitSpeedForTurn(u); };
 
-test('embuscade : l\'unité prise en embuscade ne frappe pas sa cible', () => {
-  const room = simRoom({ p0: [{ typeId: 'soldats', count: 1 }], p1: [{ typeId: 'soldats', count: 2 }] });
-  parkGenerals(room);
-  const A = units(room, 'p0').troops[0];
-  const [T, H] = units(room, 'p1').troops;
-  put(room, A, 4, 2); put(room, T, 6, 3); put(room, H, 7, 2);
-  assert.ok(!room.canSee('p0', H), 'l\'embusqué doit être caché');
-  const r = sim.setOrders(room, 'p0', { [A.id]: { type: 'attack', targetId: T.id, path: [[5, 2], [6, 2]] } });
-  assert.ok(!r.error, r.error);
-  const ev = events(resolveTurn(room, room.sim.orders, 7));
-  const amb = ev.find((e) => e.k === 'ambush' && e.u === A.id);
-  assert.ok(amb, 'embuscade attendue');
-  const hit = ev.find((e) => e.k === 'combat' && e.t >= amb.t && e.log.attackerName === A.name && e.log.attackerPlayerId !== 'p1');
-  assert.equal(hit, undefined, 'aucune frappe de l\'unité prise en embuscade');
-});
-
 test('mode par équipe : un allié à portée n\'empêche pas la fin de manche automatique', () => {
   const room = room3([
     { id: 'A', gen: 'ou_ki', army: [{ typeId: 'soldats', count: 1 }], flag: 'qin' },

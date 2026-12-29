@@ -12,16 +12,15 @@ function setup(armies) {
 const order = (room, pid, orders) => assert.ok(room.turns.setOrders(room, pid, orders).ok);
 const combats = (res) => events(res).filter(e => e.k === 'combat');
 
-test('simultané : l\'égalité entre attaques mutuelles est tirée au sort (graine), pas gagnée par la première armée', () => {
+test('simultané : attaques mutuelles, chacune frappe à son tour, l\'ordre dépend de la graine', () => {
   const firstAttacker = new Set();
   for (let seed = 1; seed <= 24; seed++) {
     const { room, A, B, T } = setup();
-    put(room, A[0], 5, 4, { stance: 'combat' }); put(room, B[0], 6, 4, { stance: 'combat' });
+    for (const [u, q] of [[A[0], 5], [B[0], 6]]) put(room, u, q, 4, { stance: 'combat', vitality: 5000, maxVitality: 5000, morale: 50000, maxMorale: 50000 });
     order(room, 'p0', { [A[0].id]: { type: 'attack', targetId: B[0].id } });
     order(room, 'p1', { [B[0].id]: { type: 'attack', targetId: A[0].id } });
     const c = combats(T.resolve(room, seed));
-    assert.equal(c.length, 1);
-    assert.equal(c[0].kind, 'encounter');
+    assert.equal(c.length, 2);
     firstAttacker.add(c[0].log.attackerId === A[0].id ? 'p0' : 'p1');
   }
   assert.deepEqual([...firstAttacker].sort(), ['p0', 'p1']);
@@ -36,16 +35,6 @@ test('simultané : même graine, même ordre de priorité', () => {
     return combats(T.resolve(room, 7))[0].log.attackerId;
   };
   assert.equal(run(), run());
-});
-
-test('simultané : en attaque mutuelle, l\'unité qui charge est l\'attaquant', () => {
-  for (let seed = 1; seed <= 10; seed++) {
-    const { room, A, B, T } = setup();
-    put(room, A[0], 5, 4, { stance: 'combat' }); put(room, B[0], 6, 4, { stance: 'charge' });
-    order(room, 'p0', { [A[0].id]: { type: 'attack', targetId: B[0].id } });
-    order(room, 'p1', { [B[0].id]: { type: 'attack', targetId: A[0].id } });
-    assert.equal(combats(T.resolve(room, seed))[0].log.attackerId, B[0].id);
-  }
 });
 
 test('simultané : un tir sur une unité qui ne peut pas le bloquer → pas de demi-tour, journal « rien »', () => {

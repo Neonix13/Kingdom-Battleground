@@ -7,7 +7,7 @@ const { RULES } = require('../public/js/rules.js');
 // What a player sees of a resolution decides how long its playback lasts and when its planning opens: what happens out
 // of its sight (a hidden combat, enemies still marching) must not lengthen it
 const P = RULES.simultaneous.playback;
-const own = (ticks) => Math.max(P.minMs, ticks.reduce((s, tk) => s + P.tickMs + (tk.events.some((e) => e.k === 'combat') ? P.combatMs : 0), 0));
+const own = (ticks) => Math.max(P.minMs, P.initiativeMs + ticks.reduce((s, tk) => s + P.tickMs + (tk.events.some((e) => e.k === 'combat') ? P.combatMs : 0), 0));
 
 function registerWideMap() {
   const height = {};
