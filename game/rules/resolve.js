@@ -75,7 +75,7 @@ function run(room, ordersByPlayer, seed) {
     const o = (!p.isEliminated && ordersByPlayer[p.id] && ordersByPlayer[p.id][unitId]) || { type: 'hold' };
     const target = o.type === 'attack' ? room.findUnit(o.targetId) : null;
     ctl.set(unitId, {
-      u, o, start: room.nodeOf(u), steps: 0, momentum: 0, attacked: false, defended: false, blocked: false, paid: false,
+      u, o, owner: u.playerId, start: room.nodeOf(u), steps: 0, momentum: 0, attacked: false, defended: false, blocked: false, paid: false,
       lastAttacker: null, noStrike: false, held: [...(u.engagedWith || [])], pending: [],
       targetAt: target && target.q !== null ? posOf(target) : null, plan: null,
     });
@@ -327,9 +327,14 @@ function run(room, ordersByPlayer, seed) {
     const u = c.u, me = u.playerId;
     const shooter = (u.range || 1) > 1;
     const toward = (pos) => detour(room, u, pos, u.speedRemaining, known(u)) || approach(room, u, pos[0], pos[1], u.speedRemaining, known(u));
-    if (c.o.path) {
+    const moved = (t) => !t || !sees(me, t) || rules.stepKey(posOf(t)) !== rules.stepKey(c.targetAt);
+    // an approach computed for the player (not drawn) ends as soon as the target can be shot, and is dropped if it left
+    const auto = shooter && c.o.autoPath;
+    const inRange = () => { const t = targetOf(c); return !!t && sees(me, t) && !!room.combatKind(u, t); };
+    if (auto && inRange()) return;
+    if (c.o.path && !(auto && moved(targetOf(c)))) {
       const end = c.o.path[c.o.path.length - 1];
-      if (!follow(c, c.o.path, { wants: targetOf(c), replan: () => toward(end) })) return;
+      if (!follow(c, c.o.path, { wants: targetOf(c), spotted: auto ? inRange : null, replan: () => toward(end) })) return;
     }
     for (let guard = 0; guard < 60; guard++) {
       const t = targetOf(c);
@@ -384,13 +389,15 @@ function run(room, ordersByPlayer, seed) {
 
   function finalFacing(c) {
     const u = c.u;
-    if (c.o.facing != null && !(c.o.marchRest && c.o.marchRest.length)) {
+    if (c.o.facing != null && !c.attacked && !(c.o.marchRest && c.o.marchRest.length)) {
       setFacing(u, c.o.facing);
       const faced = partners(u).find(x => hexFacing(u.q, u.r, x.q, x.r) === u.facing);
       if (faced) turnTo(c, faced, false);
       return;
     }
-    const by = c.lastAttacker;
+    const faced = () => partners(u).some(x => hexFacing(u.q, u.r, x.q, x.r) === u.facing);
+    // struck after its own turn last time: it turns now to an enemy it was already locked with
+    const by = c.lastAttacker || (faced() ? null : partners(u).find(x => c.held.includes(x.id)));
     if (c.attacked || !by || !alive(by) || !inMelee(u, by)) return;
     setFacing(u, hexFacing(u.q, u.r, by.q, by.r));
     turnTo(c, by, false);
@@ -446,6 +453,7 @@ function run(room, ordersByPlayer, seed) {
   }
 
   function act(c) {
+    if (c.u.playerId !== c.owner) c.o = { type: 'hold' }; // rallied during the turn: the orders were its former player's
     const { u, o } = c;
     tl.tick();
     sendSeen(u, { k: 'activate', u: u.id });

@@ -166,6 +166,7 @@
 
   function patchOrder(unit, patch) {
     if ('path' in patch && !('stanceSteps' in patch)) patch = { ...patch, stanceSteps: patch.path ? keptSteps(unit, patch.path) : undefined };
+    if ('path' in patch && !('autoPath' in patch)) patch = { ...patch, autoPath: undefined };
     const o = { type: 'hold', ...(current(unit) || {}), ...patch };
     // a march order: resend its whole route (the server splits it again with the new budget)
     if (o.marchRest && !('path' in patch) && o.type === 'move') { o.path = [...(o.path || []), ...o.marchRest]; o.march = true; }
@@ -177,6 +178,7 @@
     if (o.type !== 'move' && !routed) delete o.path;
     if (!o.path || !o.path.length || !o.stanceSteps || !o.stanceSteps.length || unit.isGeneral) delete o.stanceSteps;
     if (!routed) delete o.targetId;
+    if (!routed || !o.path) delete o.autoPath;
     // an ability shrinks the budget: drop a path that no longer fits (checked step by step)
     if ((o.type === 'move' || routed) && o.path && o.path.length && !o.march) {
       if (!pathFits(unit, o.path, budgetFor(unit, o))) {
@@ -264,7 +266,7 @@
         else if (sel.range > 1) {
           // out of range: the shooter first walks to its firing position (after the route, if any)
           const a = approachTo(sel, unitAt);
-          if (a && a.path.length > 1) patch.path = a.path.slice(1);
+          if (a && a.path.length > 1) { patch.path = a.path.slice(1); patch.autoPath = R ? undefined : true; }
           else if (!a) notify('Hors de portée ce tour : le tireur tirera si la cible s\'approche.', 'info');
         }
         patchOrder(sel, patch);

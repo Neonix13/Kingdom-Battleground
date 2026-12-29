@@ -77,10 +77,21 @@ function strike(world, a, t, fq, fr, extra = null) {
   return { pHit, dmg, expected: dmg, kill: dmg >= t.vitality, duel: false };
 }
 
-// Losses of a when t answers its blow with the men it has left
-function strikeBack(world, a, t, dealt) {
-  if (dealt >= t.vitality) return 0;
-  return strike(world, { ...t, vitality: t.vitality - dealt }, a, t.q, t.r).expected;
+// Losses of a when t answers its blow: with all the men it had before it, even when the blow kills it
+// (defence test of GameRoom._resolveCombat, averaged)
+function strikeBack(world, a, t) {
+  const room = world.room;
+  if (a.isGeneral && t.isGeneral) return strike(world, t, a, t.q, t.r).expected;
+  const A = mods(room, a, a.q, a.r), D = mods(room, t, t.q, t.r);
+  const ang = t.isGeneral ? 0 : T.angleBonus(t, a.q, a.r);
+  const ratio = room._armorRatio(a, Math.max(0, a.armor + (A.st.armure || 0) + (A.te.armure || 0) + ang));
+  if (t.isGeneral) return room._generalBlow(t.force, 10.5) * ratio;
+  const def = t.defense + (D.st.defense_cac || 0) + (D.te.defense_cac || 0) - (A.st.precision_cac || 0) - (A.te.precision_cac || 0)
+    - (world.height(a.q, a.r) - world.height(t.q, t.r)) - ang;
+  const ab = room.ability(t);
+  const lancer = ab && ab.type === 'anti_cavalry' && RULES.abilities.antiCavalryCategories.includes(a.category) ? ab.value : 0;
+  const power = Math.max(1, t.power + (D.st.puissance_cac || 0) + (D.te.puissance_cac || 0) + lancer - ang);
+  return Math.max(1, Math.floor(t.vitality / RULES.combat.diceDivisor)) * Math.max(0, Math.min(1, def / 20)) * power * ratio;
 }
 
 function targetScore(world, profile, a, t, fq, fr) {
@@ -89,7 +100,7 @@ function targetScore(world, profile, a, t, fq, fr) {
   // melee: the defender hits back
   const tactics = profile.tactics || 0;
   if (tactics > 0 && !s.duel && hexDistance(fq, fr, t.q, t.r) === 1 && !t.isFleeing) {
-    const back = strikeBack(world, { ...a, q: fq, r: fr, facing: hexFacing(fq, fr, t.q, t.r) }, t, s.expected);
+    const back = strikeBack(world, { ...a, q: fq, r: fr, facing: hexFacing(fq, fr, t.q, t.r) }, t);
     score -= Math.min(100, back / Math.max(1, a.vitality) * 100) * 0.6 * tactics;
   }
   score += profile.focus * ((1 - t.vitality / (t.maxVitality || t.vitality || 1)) * 40 + (s.kill ? 60 * s.pHit : 0) + (t.isGeneral ? 80 : 0) + (t.isFleeing ? 10 : 0));

@@ -54,7 +54,7 @@ Chaque joueur ne voit que l'initiative de **ses** unités : celle des ennemis r�
 Capacités, posture de départ, déplacement (avec les postures prévues en route), attaque, orientation finale. Une unité tuée avant son tour ne joue pas ; une unité mise en fuite avant son tour fuit au lieu d'exécuter ses ordres. Si la partie se termine pendant la résolution, tout s'arrête.
 
 - **Une attaque et un test de défense par tour** et par unité, généraux compris. Le défenseur se défend même s'il a déjà joué.
-- **Tir** : la cible ne se défend pas, garde son test de défense et n'est pas arrêtée. Pas de tir de réaction : un tireur ne tire que sur ordre.
+- **Tir** : la cible ne se défend pas, garde son test de défense et n'est pas arrêtée. Pas de tir de réaction : un tireur ne tire que sur ordre. Quand la cible est hors de portée, un clic calcule une approche : le tireur s'arrête et tire dès qu'elle est à portée, et ne bouge pas si elle s'est éloignée en Éparse, Défense ou Repos. Un trajet tracé avec des étapes est toujours suivi jusqu'au bout.
 - **Corps à corps** : les deux unités sont **engagées**. Elles ne peuvent plus se déplacer ce tour, mais peuvent encore se tourner, changer de posture et attaquer à leur tour si leur cible est à portée.
 - **Désengagement** : quitter le contact de soi-même coûte **20 de moral**, une seule fois quel que soit le nombre d'ennemis. Les généraux ne paient rien.
 

@@ -27,9 +27,9 @@ function pathTo(prev, u, q, r) {
 // Morale a stance change takes, and whether the unit can pay for it without breaking
 const stanceCost = (u, stance) => (!stance || stance === u.stance || S.freeStances.includes(stance) ? 0 : S.stanceMorale);
 const canPay = (u, cost) => !cost || u.morale - cost >= 0;
-const isEngaged = (world, u) => (u.engagedWith || []).some(id => world.enemies.some(e => e.id === id));
+const isEngaged = (u) => !!(u.engagedWith && u.engagedWith.length); // even with an enemy it cannot see
 // Attacking someone else than the units it is locked with, or walking away from them
-const breakCost = (world, u, targetId) => (isEngaged(world, u) && !(targetId && u.engagedWith.includes(targetId)) ? S.disengageMorale : 0);
+const breakCost = (world, u, targetId) => (isEngaged(u) && !(targetId && u.engagedWith.includes(targetId)) ? S.disengageMorale : 0);
 
 // Morale this order is sure to spend
 function moraleCost(world, u, order) {
@@ -72,7 +72,7 @@ function exchange(world, profile, u, e, q, r, run) {
     if (!canPay(u, morale)) continue;
     const from = { ...u, q, r, stance, facing: hexFacing(q, r, e.q, e.r) };
     const dealt = B.strike(world, from, e, q, r, stance === 'charge' ? { power: Math.min(S.charge.max, run * S.charge.perHex) } : null);
-    const taken = B.strikeBack(world, from, e, dealt.expected);
+    const taken = B.strikeBack(world, from, e);
     const dealtFrac = Math.min(1.2, dealt.expected / Math.max(1, e.vitality));
     const takenFrac = Math.min(1.2, taken / Math.max(1, u.vitality));
     const risk = 40 * takenFrac * (0.4 + 0.6 * (profile.tactics || 0));
@@ -285,6 +285,7 @@ function planOrders(room, playerId, profile) {
           const there = targets.filter(t => inRange(world, u, spot.q, spot.r, t))
             .sort((a, b) => B.targetScore(world, profile, u, b, spot.q, spot.r) - B.targetScore(world, profile, u, a, spot.q, spot.r))[0];
           const order = { type: 'attack', targetId: there.id, path };
+          if (!inContact) order.autoPath = true;
           if (S.noAttackStances.includes(u.stance)) order.stance = B.attackStance(u);
           cands.push({ unitId: u.id, prio: 90 + spot.s * 0.1, order });
           continue;

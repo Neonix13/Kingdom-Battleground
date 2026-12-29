@@ -218,6 +218,7 @@ function validateOrder(room, playerId, unit, raw) {
       if (cost > budget + 1e-9 && !minStep) return { error: `Chemin trop long (coût ${cost}, vitesse ${budget}).` };
       order.path = out;
     }
+    if (routed && raw.autoPath === true) order.autoPath = true;
     if (steps) order.stanceSteps = steps;
   }
   if (order.type === 'attack') {

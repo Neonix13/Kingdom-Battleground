@@ -1148,6 +1148,8 @@ class GameRoom {
         }
       }
     }
+    const shown = new Set(visibleUnits.map(u => u.id));
+    for (const u of visibleUnits) if (!u.isMine && u.engagedWith) u.engagedWith = u.engagedWith.filter(id => shown.has(id));
     const isCurrent = this.getCurrentPlayerId() === playerId;
 
     return {
