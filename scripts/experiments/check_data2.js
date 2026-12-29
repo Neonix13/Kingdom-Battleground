@@ -1,5 +1,5 @@
-const h = require("./public/data/height.json");
-const t = require("./public/data/terrain.json");
+const h = require("../../public/data/height.json");
+const t = require("../../public/data/terrain.json");
 
 const MAP_HEX_SIZE = 101.5;
 const MAP_ORIG_X = 137;

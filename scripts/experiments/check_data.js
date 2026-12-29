@@ -1,5 +1,5 @@
-const h = require("./public/data/height.json");
-const t = require("./public/data/terrain.json");
+const h = require("../../public/data/height.json");
+const t = require("../../public/data/terrain.json");
 console.log("height entries:", Object.keys(h).length);
 console.log("terrain entries:", Object.keys(t).length);
 console.log("terrain types:", [...new Set(Object.values(t))].sort());

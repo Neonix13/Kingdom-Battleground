@@ -4,3 +4,4 @@ node_modules/
 package-lock.json
 config.local.json
 rooms.json
+tests/visual/*.actual.png
