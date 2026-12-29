@@ -17,8 +17,8 @@ export function createWaterMaterial({ fineTex, fineBounds, coarseTex, coarseBoun
       uSunColor: { value: new THREE.Color() },
       uSkyZenith: { value: new THREE.Color(0x5a8fcc) },
       uSkyHorizon: { value: new THREE.Color(0xd4e0ea) },
-      uShallow: { value: new THREE.Color(0x6aa08a) },
-      uDeep: { value: new THREE.Color(0x1b4a4e) },
+      uShallow: { value: new THREE.Color(0x3f9c96) },
+      uDeep: { value: new THREE.Color(0x0f4558) },
       uFoam: { value: new THREE.Color(0xf2fbff) },
       uLight: { value: 1.0 },
     },
@@ -143,7 +143,7 @@ export function createWaterMaterial({ fineTex, fineBounds, coarseTex, coarseBoun
         // slow broad swells vary the tone so the surface never reads as one flat colour
         float swell = texture2D( uNoise, vW.xz * 0.06 + vec2( uTime * 0.006, - uTime * 0.004 ) ).r;
         body *= 0.8 + 0.4 * swell;
-        vec3 col = mix( body, sky * uLight, clamp( fres * 0.85 + 0.05, 0.0, 1.0 ) );
+        vec3 col = mix( body, sky * uLight, min( fres * 0.85, 1.0 ) );
 
         vec3 H = normalize( uSunDir + V );
         float nh = max( dot( N, H ), 0.0 );
@@ -160,11 +160,11 @@ export function createWaterMaterial({ fineTex, fineBounds, coarseTex, coarseBoun
         #else
           float fn = texture2D( uNoise, uv * 0.35 + vec2( uTime * 0.02, -uTime * 0.015 ) ).b;
           float fn2 = texture2D( uNoise, uv * 0.9 - vec2( uTime * 0.03, uTime * 0.01 ) ).g;
-          float shore = 1.0 - smoothstep( 0.0, 0.03 + fn * 0.04, depth );
+          float shore = 1.0 - smoothstep( 0.0, 0.045 + fn * 0.05, depth );
           // thin lapping lines that travel to the bank and break up along it
           float lap = 0.5 + 0.5 * sin( depth * 62.0 + uTime * 1.1 + fn * 7.0 );
           float band = smoothstep( 0.86, 1.0, lap ) * smoothstep( 0.4, 0.62, fn2 ) * ( 1.0 - smoothstep( 0.05, 0.22, depth ) );
-          float foam = shore * smoothstep( 0.3, 0.62, fn * 0.6 + fn2 * 0.6 ) * 0.75 + band * 0.4;
+          float foam = shore * smoothstep( 0.3, 0.62, fn * 0.6 + fn2 * 0.6 ) * 0.9 + band * 0.45;
         #endif
         foam = clamp( foam, 0.0, 1.0 );
         col = mix( col, uFoam * ( 0.65 + 0.35 * diff ) * uLight, foam * 0.85 );
@@ -173,7 +173,7 @@ export function createWaterMaterial({ fineTex, fineBounds, coarseTex, coarseBoun
           float alpha = mix( 0.16, 0.5, smoothstep( 0.1, 0.3, depth ) );
           alpha = max( alpha, vSteep * 0.85 );
         #else
-          float alpha = mix( 0.3, 0.92, smoothstep( 0.02, 0.4, depth ) );
+          float alpha = mix( 0.42, 0.94, smoothstep( 0.02, 0.4, depth ) );
         #endif
         alpha = max( alpha, foam * 0.9 );
         #ifdef RIBBON
