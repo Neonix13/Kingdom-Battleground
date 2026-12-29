@@ -139,7 +139,7 @@ test('nuit : attaque affaiblie, posture de repos renforcée', () => {
   const e = troop(room, 'p1');
   put(room, s, 4, 2); put(room, e, 5, 2);
   room.turn = 11;
-  const res = room._resolveCombat(s, e, true, 'rien');
+  const res = room._resolveCombat(s, e, true, false);
   assert.equal(res.breakdown.modNuit, rules.RULES.night.attackMod.cac);
   s.stance = 'repos';
   s.morale = 10;
@@ -217,22 +217,9 @@ test('duel : général contre général au corps à corps, issue décisive, char
     assert.equal(atk.duel, true);
     const out = room.resolveAttack(atk.attackId, 'rien');
     const d = out.combatLog.duel;
-    assert.ok(d && Array.isArray(d.rounds) && d.rounds.length >= 1 && d.rounds.length <= rules.RULES.duel.maxRounds);
-    for (const rd of d.rounds) assert.ok(rd.attacker === null || rd.attacker === g0.id || rd.attacker === g1.id);
-    if (d.winnerId) {
-      const loser = d.loserId === g0.id ? g0 : g1;
-      if (loser.vitality > 0) {
-        assert.equal(loser.stunned, true);
-        loser.speed = 3;
-        room._initUnitSpeedForTurn(loser);
-        assert.equal(loser.speedRemaining, 0, 'sonné : pas de mouvement au tour suivant');
-        room._initUnitSpeedForTurn(loser);
-        assert.ok(loser.speedRemaining > 0, 'une seule fois');
-        assert.ok(d.moraleShock > 0);
-      } else {
-        assert.equal(room.phase, 'ended', 'mort du général : partie finie');
-      }
-    }
+    assert.ok(d && Array.isArray(d.rounds) && d.rounds.length >= 1);
+    assert.equal((d.loserId === g0.id ? g0 : g1).vitality, 0);
+    assert.equal(room.phase, 'ended', 'mort du général : partie finie');
     assert.equal(out.combatLog.attackerVitalityLeft, Math.max(0, g0.vitality));
   }
 });
@@ -275,7 +262,7 @@ test('capacité de Mou Bu : cible obligatoire (armée ennemie), effet appliqué 
   assert.ok(room.useGeneralAbility('p0', null, 'p1').error, 'une fois par tour');
   const s = troop(room, 'p0'); const e = troop(room, 'p1');
   put(room, s, 4, 2); put(room, e, 5, 2);
-  const res = room._resolveCombat(s, e, true, 'rien');
+  const res = room._resolveCombat(s, e, true, false);
   assert.equal(res.breakdown.effectiveArmorDef, Math.max(0, e.armor + (rules.getStance(e.stance).armure || 0) - (res.breakdown.modAngle || 0) - 1));
 });
 

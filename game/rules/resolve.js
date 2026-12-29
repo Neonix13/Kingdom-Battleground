@@ -298,9 +298,9 @@ function run(room, ordersByPlayer, seed) {
       if (s.duel) return s;
       const isCac = s.trample || inMelee(room, s.a, s.t) || s.kind === 'encounter';
       const wanted = s.trample ? 'rien' : s.kind === 'encounter' ? 'counter' : reactionOf(s.t, ctl.get(s.t.id));
-      const choice = room.effectiveDefense(s.a, s.t, isCac, wanted);
+      const defends = isCac && wanted !== 'rien';
       const kind = isCac && (s.kind === 'ranged' || s.kind === 'reaction') ? 'melee' : s.kind;
-      return { ...s, kind, isCac, choice, result: room._resolveCombat(frozen(s.a), frozen(s.t), isCac, choice, s.extra) };
+      return { ...s, kind, isCac, defends, result: room._resolveCombat(frozen(s.a), frozen(s.t), isCac, defends, s.extra) };
     });
     let n = 0;
     for (const s of planned) {
@@ -316,11 +316,11 @@ function run(room, ordersByPlayer, seed) {
         log = room._resolveDuel(a, t, aP, tP).combatLog;
       } else {
         a.facing = s.isCac ? hexFacing(a.q, a.r, t.q, t.r) : hexFacingRanged(a.q, a.r, t.q, t.r);
-        if (s.isCac && (s.choice === 'counter' || s.choice === 'absorb')) {
+        if (s.defends) {
           t.facing = hexFacing(t.q, t.r, a.q, a.r);
           room._reveal(t);
         }
-        log = room._applyCombat(a, t, s.isCac, s.choice, s.result, aP, tP);
+        log = room._applyCombat(a, t, s.isCac, s.defends, s.result, aP, tP);
         if (s.extra && s.extra.charge) log.charge = s.extra.charge;
         if (s.trample) log.trample = true;
       }

@@ -94,7 +94,7 @@ test('simultané : zone de contrôle — un déplacement s\'arrête au contact d
 });
 
 test('simultané : attaque de mêlée — approche puis frappe ; réaction du défenseur selon sa posture', () => {
-  const cases = [['defense_combat', 'counter'], ['combat', 'counter'], ['repos', 'rien'], ['marche', 'absorb']];
+  const cases = [['defense_combat', 'counter'], ['combat', 'counter'], ['repos', 'rien'], ['marche', 'counter']];
   for (const [stance, choice] of cases) {
     const { room, A, B, T } = setup();
     put(room, A[0], 4, 4); put(room, B[0], 7, 4, { stance });

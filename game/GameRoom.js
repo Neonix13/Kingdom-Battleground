@@ -1258,8 +1258,8 @@ class GameRoom {
         const occ = this.unitMap[hexKey(path[i][0], path[i][1])];
         if (!occ || occ === unit || this.areAllies(playerId, occ.playerId)) continue;
         const tP = this.getPlayer(occ.playerId);
-        const res = this._resolveCombat(unit, occ, true, 'rien');
-        const log = this._applyCombat(unit, occ, true, 'rien', res, player, tP);
+        const res = this._resolveCombat(unit, occ, true, false);
+        const log = this._applyCombat(unit, occ, true, false, res, player, tP);
         log.trample = true;
         trampledAttacks.push({ combatLog: log, attackerPlayerId: playerId, targetPlayerId: occ.playerId, attackerId: unit.id, targetId: occ.id });
       }
@@ -1439,11 +1439,6 @@ class GameRoom {
       unit.speedRemaining = unit.turnSpeed = Math.floor(unit.speed / 2);
       return;
     }
-    if (unit.stunned) { // beaten in a duel: loses the movement of its next turn
-      unit.stunned = false;
-      unit.speedRemaining = unit.turnSpeed = 0;
-      return;
-    }
     const stance = unit.isGeneral ? {} : this._getStanceMods(unit);
     // at least 1: a slow unit resting must still be able to leave its stance;
     // the hex the unit starts on does not change its speed: terrain is paid step by step, on entering each hex
@@ -1596,7 +1591,7 @@ class GameRoom {
     for (const t of targets) {
       if (critFail) {
         t.morale -= 20;
-        if (t.morale < 0 && !t.isFleeing) { t.stance = 'marche'; t.isFleeing = true; }
+        this._checkRout(t);
       } else if (critSuccess) {
         t.morale = t.maxMorale;
         t.isFleeing = false;
@@ -1717,13 +1712,14 @@ class GameRoom {
     } else {
       attacker.facing = hexFacingRanged(attacker.q, attacker.r, target.q, target.r);
     }
-    if (defenseChoice === 'counter' || defenseChoice === 'absorb') {
+    const defends = isCac && defenseChoice !== 'rien';
+    if (defends) {
       target.facing = hexFacing(target.q, target.r, attacker.q, attacker.r);
-      if (isCac) this._reveal(target);
+      this._reveal(target);
     }
 
-    const result = this._resolveCombat(attacker, target, isCac, defenseChoice);
-    const combatLog = this._applyCombat(attacker, target, isCac, defenseChoice, result, attackerPlayer, targetPlayer);
+    const result = this._resolveCombat(attacker, target, isCac, defends);
+    const combatLog = this._applyCombat(attacker, target, isCac, defends, result, attackerPlayer, targetPlayer);
     // Cavalier léger: may move again after its attack
     const abA = this.ability(attacker);
     if (attacker.vitality > 0 && abA && abA.type === 'speed_free') attacker.hasMoved = false;
@@ -1747,12 +1743,8 @@ class GameRoom {
     if (!kind) return { error: 'Hors d\'atteinte.' };
     const isCac = kind === 'melee';
     if (isCac && attacker.isGeneral && target.isGeneral) return { ok: true, kind: 'duel' };
-    const sim = this.mode === 'simultaneous';
-    const S = RULES.simultaneous;
-    const wanted = !isCac ? 'absorb' : sim ? (target.isGeneral ? 'counter' : (S.stanceReaction[target.stance] || 'rien')) : 'counter';
-    const choice = this.effectiveDefense(a, target, isCac, wanted);
     const t = { ...target };
-    if (choice === 'counter' || choice === 'absorb') t.facing = hexFacing(t.q, t.r, a.q, a.r);
+    if (isCac && this.mode !== 'simultaneous') t.facing = hexFacing(t.q, t.r, a.q, a.r);
     let seed = 0x9e3779b9;
     const prevRng = this._rng;
     this._rng = () => { seed = (seed + 0x6d2b79f5) | 0; let x = Math.imul(seed ^ (seed >>> 15), 1 | seed); x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x; return ((x ^ (x >>> 14)) >>> 0) / 4294967296; };
@@ -1761,7 +1753,7 @@ class GameRoom {
     let kills = 0, routs = 0;
     try {
       for (let i = 0; i < N; i++) {
-        const res = this._resolveCombat(a, t, isCac, choice);
+        const res = this._resolveCombat(a, t, isCac, isCac);
         acc.dmg.push(res.dmgReceived); acc.morale.push(res.moralDmg);
         acc.counter.push(res.counterDmgReceived); acc.counterMorale.push(res.counterMoralDmg);
         if (res.dmgReceived >= target.vitality) kills++;
@@ -1770,33 +1762,37 @@ class GameRoom {
     } finally { this._rng = prevRng; }
     const stat = (xs) => ({ min: Math.min(...xs), avg: Math.round(xs.reduce((s, x) => s + x, 0) / xs.length * 10) / 10, max: Math.max(...xs) });
     return {
-      ok: true, kind: isCac ? 'melee' : 'ranged', choice,
+      ok: true, kind: isCac ? 'melee' : 'ranged', choice: isCac ? 'counter' : 'rien',
       dmg: stat(acc.dmg), morale: stat(acc.morale), counter: stat(acc.counter), counterMorale: stat(acc.counterMorale),
       kill: Math.round(kills / N * 100), rout: Math.round(routs / N * 100),
     };
   }
 
   // Applies a computed combat result (damage, morale, rout, stats, deaths, replay); returns the combat log
-  _applyCombat(attacker, target, isCac, defenseChoice, result, attackerPlayer, targetPlayer) {
+  _checkRout(unit) {
+    if (!unit.isGeneral && unit.morale < 0) unit.isFleeing = true;
+  }
+
+  _applyCombat(attacker, target, isCac, defends, result, attackerPlayer, targetPlayer) {
     const attackerId = attacker.id, targetId = target.id;
     const tVitBefore = target.vitality, aVitBefore = attacker.vitality;
 
     // Apply to target
     target.vitality = Math.max(0, target.vitality - result.dmgReceived);
-    target.armor = Math.max(0, target.armor - 1);
+    if (!target.isGeneral) target.armor = Math.max(0, target.armor - 1);
     if (!target.isGeneral) {
       target.morale -= result.moralDmg; // morale may go negative: below zero the unit flees
-      if (target.morale < 0 && !target.isFleeing) { target.stance = 'marche'; target.isFleeing = true; }
+      this._checkRout(target);
     }
 
     // Apply to attacker (counter-attack)
     if (result.counterDmgReceived > 0) {
       attacker.vitality = Math.max(0, attacker.vitality - result.counterDmgReceived);
-      attacker.armor = Math.max(0, attacker.armor - 1);
+      if (!attacker.isGeneral) attacker.armor = Math.max(0, attacker.armor - 1);
     }
     if (result.counterMoralDmg > 0 && !attacker.isGeneral) {
       attacker.morale -= result.counterMoralDmg;
-      if (attacker.morale < 0 && !attacker.isFleeing) { attacker.stance = 'marche'; attacker.isFleeing = true; }
+      this._checkRout(attacker);
     }
     const bonuses = [...(result.bonuses || [])];
     // Soldats: after their attack, an enemy under the threshold is executed (never a general)
@@ -1814,7 +1810,7 @@ class GameRoom {
           const adj = this.unitMap[hexKey(target.q + dq, target.r + dr)];
           if (!adj || adj === target || adj.isGeneral || this.areAllies(attacker.playerId, adj.playerId)) continue;
           adj.morale -= spill;
-          if (adj.morale < 0 && !adj.isFleeing) { adj.stance = 'marche'; adj.isFleeing = true; }
+          this._checkRout(adj);
           hit++;
         }
       }
@@ -1829,7 +1825,7 @@ class GameRoom {
       attackerPlayerId: attackerPlayer.id, targetPlayerId: targetPlayer.id, defenderPlayerId: targetPlayer.id,
       turn: this.turn, manche: this.manche,
       attackerStance: attacker.isGeneral ? undefined : attacker.stance, targetStance: target.isGeneral ? undefined : target.stance,
-      defenseChoice,
+      defenseChoice: defends && isCac ? 'counter' : 'rien',
       hit: result.hit, dmgReceived: result.dmgReceived,
       moralDmg: result.moralDmg,
       defenseSuccess: result.defenseSuccess,
@@ -1874,55 +1870,31 @@ class GameRoom {
   }
 
   // ---- general duel ----
-  // A few exchanges: each one, both roll d20 + Force; the higher strikes for power + margin - armor x factor.
-  // The winner (most exchanges, then most damage) shakes the loser's army; death only if the vitality reaches 0.
+  // To the death: alternating blows, the attacker first, each one a general's strike (RULES.combat.general)
   _resolveDuel(attacker, target, attackerPlayer, targetPlayer) {
     const D = RULES.duel;
     attacker.facing = hexFacing(attacker.q, attacker.r, target.q, target.r);
     target.facing = hexFacing(target.q, target.r, attacker.q, attacker.r);
     this._reveal(target);
     const rounds = [];
-    const won = { [attacker.id]: 0, [target.id]: 0 };
     const dealt = { [attacker.id]: 0, [target.id]: 0 };
-    for (let i = 0; i < D.maxRounds && attacker.vitality > 0 && target.vitality > 0; i++) {
-      const aD = Math.floor(this._random() * D.die) + 1, tD = Math.floor(this._random() * D.die) + 1;
-      const aRoll = attacker.force + aD, tRoll = target.force + tD;
-      if (aRoll === tRoll) { rounds.push({ attacker: null, dmg: 0, attackerRoll: aRoll, defenderRoll: tRoll, attackerD20: aD, defenderD20: tD }); continue; }
-      const striker = aRoll > tRoll ? attacker : target;
-      const victim = striker === attacker ? target : attacker;
-      const margin = Math.abs(aRoll - tRoll);
+    for (let striker = attacker, victim = target; attacker.vitality > 0 && target.vitality > 0; [striker, victim] = [victim, striker]) {
+      const d20 = Math.floor(this._random() * 20) + 1;
       const armor = Math.max(0, victim.armor - this._effectValue('armor_reduction', victim.playerId));
-      const dmg = Math.min(victim.vitality, Math.max(1, Math.round(striker.power + margin - armor * D.armorFactor)));
+      const dmg = Math.min(victim.vitality, Math.max(1, Math.round(this._generalBlow(striker.force, d20) * this._armorRatio(victim, armor))));
       victim.vitality -= dmg;
-      won[striker.id]++;
       dealt[striker.id] += dmg;
-      rounds.push({ attacker: striker.id, dmg, attackerRoll: aRoll, defenderRoll: tRoll, attackerD20: aD, defenderD20: tD });
+      rounds.push({ attacker: striker.id, d20, dmg, left: victim.vitality });
     }
-    let winner = null;
-    if (target.vitality <= 0) winner = attacker;
-    else if (attacker.vitality <= 0) winner = target;
-    else if (won[attacker.id] !== won[target.id]) winner = won[attacker.id] > won[target.id] ? attacker : target;
-    else if (dealt[attacker.id] !== dealt[target.id]) winner = dealt[attacker.id] > dealt[target.id] ? attacker : target;
-    const loser = winner ? (winner === attacker ? target : attacker) : null;
-    const duel = { attackerId: attacker.id, defenderId: target.id, rounds, winnerId: winner ? winner.id : null, loserId: loser ? loser.id : null, moraleShock: 0, stunned: false };
-    if (winner) {
-      const winP = this.getPlayer(winner.playerId), loseP = this.getPlayer(loser.playerId);
-      this.stats && this.stats.players[winP.id] && this.stats.players[winP.id].duelsWon++;
-      this.stats && this.stats.players[loseP.id] && this.stats.players[loseP.id].duelsLost++;
-      if (loser.vitality > 0) {
-        duel.moraleShock = D.loserMoraleShock;
-        for (const u of loseP.units) {
-          if (u.isGeneral || u.q === null) continue;
-          u.morale -= Math.round(u.maxMorale * D.loserMoraleShock);
-          if (u.morale < 0 && !u.isFleeing) { u.stance = 'marche'; u.isFleeing = true; }
-        }
-        loser.stunned = true;
-        duel.stunned = true;
-      }
-      for (const u of winP.units) {
-        if (u.isGeneral || u.q === null || hexDistance(u.q, u.r, winner.q, winner.r) > D.boostRadius) continue;
-        u.morale = Math.min(u.maxMorale, u.morale + Math.round(u.maxMorale * D.winnerMoraleBoost));
-      }
+    const winner = target.vitality <= 0 ? attacker : target;
+    const loser = winner === attacker ? target : attacker;
+    const duel = { attackerId: attacker.id, defenderId: target.id, rounds, winnerId: winner.id, loserId: loser.id };
+    const winP = this.getPlayer(winner.playerId), loseP = this.getPlayer(loser.playerId);
+    this.stats && this.stats.players[winP.id] && this.stats.players[winP.id].duelsWon++;
+    this.stats && this.stats.players[loseP.id] && this.stats.players[loseP.id].duelsLost++;
+    for (const u of winP.units) {
+      if (u.isGeneral || u.q === null || hexDistance(u.q, u.r, winner.q, winner.r) > D.boostRadius) continue;
+      u.morale = Math.min(u.maxMorale, u.morale + Math.round(u.maxMorale * D.winnerMoraleBoost));
     }
     this._stat(attacker, 'damageDealt', dealt[attacker.id]);
     this._stat(target, 'damageTaken', dealt[attacker.id]);
@@ -1931,10 +1903,11 @@ class GameRoom {
     const combatLog = {
       attackerId: attacker.id, targetId: target.id, ranged: false,
       attackerName: attacker.name, targetName: target.name,
+      attackerPlayerId: attackerPlayer.id, targetPlayerId: targetPlayer.id, defenderPlayerId: targetPlayer.id,
+      turn: this.turn, manche: this.manche,
       defenseChoice: 'duel', duel,
-      hit: dealt[attacker.id] > 0, attackTotal: null, attackD20: null,
-      dmgInflicted: dealt[attacker.id], armorAbsorb: 0, dmgReceived: dealt[attacker.id], moralDmg: 0,
-      defenseRoll: null, defenseSuccess: dealt[target.id] > 0,
+      hit: true, dmgReceived: dealt[attacker.id], moralDmg: 0,
+      defenseSuccess: dealt[target.id] > 0,
       counterDmgReceived: dealt[target.id], counterMoralDmg: 0,
       targetVitalityLeft: Math.max(0, target.vitality), targetMoraleLeft: null,
       attackerVitalityLeft: Math.max(0, attacker.vitality),
@@ -1942,6 +1915,16 @@ class GameRoom {
     this._removeDead(combatLog, attacker, target, attackerPlayer, targetPlayer);
     this._record('combat', { log: combatLog });
     return { ok: true, combatLog };
+  }
+
+  // Stat × (Stat + d20) / 2: Force for the men killed, Charisma for the morale lost
+  _generalBlow(stat, d20) { return stat * (stat + d20) / 2; }
+
+  // Share of the damage that goes through: 100 / (100 + armour × NGO); a general counts as armorGo NGO, wounded or not
+  _armorRatio(unit, armor) {
+    const C = RULES.combat;
+    const ngo = unit.isGeneral ? C.general.armorGo : Math.max(1, Math.floor(unit.vitality / C.diceDivisor));
+    return C.armorK / (C.armorK + ngo * armor);
   }
 
   _effectValue(type, playerId) {
@@ -1955,19 +1938,11 @@ class GameRoom {
   }
 
   // Combat resolution (RULES.combat). NGO = vitality / 5 dice; each d20 <= the effective attack is a success;
-  // damage = successes × power × armour ratio (1 - AR / (AR + 100), AR = defender NGO × armour); morale = successes × intimidation.
-  // Generals: (Force - d20 + 80) × Power / 5 × ratio / 2 and (Charisma - d20 + 80) × Intimidation / 100.
+  // damage = successes × power × armour ratio (_armorRatio); morale = successes × intimidation. Generals: _generalBlow.
   // Angle of attack (defender stance + facing), courage, segments, night, effects, abilities.
-  // extra (simultaneous mode): { attack, power } added to the attacker (charge bonus / malus)
-  // The response actually applied: against a shot only a phalange may absorb (a counter becomes absorb), and never against archers
-  effectiveDefense(attacker, target, isCac, choice) {
-    if (isCac) return choice;
-    const ab = this.ability(target);
-    const canAbsorb = !!ab && ab.type === 'defend_ranged' && !RULES.combat.archerTypes.includes(attacker.typeId);
-    return canAbsorb && (choice === 'absorb' || choice === 'counter') ? 'absorb' : 'rien';
-  }
-
-  _resolveCombat(attacker, target, isCac, defenseChoice, extra = null) {
+  // defends: the target makes its defence test (never against a shot). extra: { power } added to the attacker (charge)
+  _resolveCombat(attacker, target, isCac, defends, extra = null) {
+    defends = !!defends && isCac;
     const C = RULES.combat;
     const type = isCac ? 'cac' : 'tir';
     const stA = attacker.isGeneral ? {} : this._getStanceMods(attacker);
@@ -2010,8 +1985,6 @@ class GameRoom {
 
     const NGOAtt = Math.max(1, Math.floor(attacker.vitality / C.diceDivisor));
     const NGODef = Math.max(1, Math.floor(target.vitality / C.diceDivisor));
-    const ratio = (ar) => 1 - ar / (ar + C.armorK);
-    const G = C.general;
 
     // Attack
     const attackBase = attacker.isGeneral ? attacker.force : attacker.attack;
@@ -2022,7 +1995,7 @@ class GameRoom {
     let attReussite = 0, generalD20 = null, generalAttValue = null;
     if (attacker.isGeneral) {
       generalD20 = Math.floor(this._random() * 20) + 1;
-      generalAttValue = attacker.force - generalD20 + G.base;
+      generalAttValue = this._generalBlow(attacker.force, generalD20);
     } else {
       for (let i = 0; i < NGOAtt; i++) if (Math.floor(this._random() * 20) + 1 <= attackEff) attReussite++;
     }
@@ -2030,33 +2003,19 @@ class GameRoom {
 
     // Defender armour ratio (the angle lowers the defender's armour)
     const effectiveArmorDef = Math.max(0, target.armor + (stD.armure || 0) + (tD.armure || 0) + phalangeBonus + lancierRangedBonus + seg(`defense_armure_${type}`) - angleMod - armorRedD);
-    const ARDef = NGODef * effectiveArmorDef;
-    const ratARDef = ratio(ARDef);
+    const ratARDef = this._armorRatio(target, effectiveArmorDef);
 
     // Damage
-    const effectivePowerAtt = Math.max(1, attacker.power + powerA + extraPower + (stA[`puissance_${type}`] || 0) + (tA[`puissance_${type}`] || 0) + seg(`puissance_${type}`) + lancierBonus + angleMod);
-    let degatsUnitaire = effectivePowerAtt * ratARDef;
-    let dmgReceived;
-    if (attacker.isGeneral) {
-      dmgReceived = Math.round(generalAttValue * (attacker.power + powerA) / G.powerDivisor * ratARDef / G.damageDivisor);
-      degatsUnitaire = (attacker.power + powerA) / G.powerDivisor * ratARDef / G.damageDivisor;
-    } else {
-      dmgReceived = Math.round(attReussite * degatsUnitaire);
-    }
+    const effectivePowerAtt = attacker.isGeneral ? null : Math.max(1, attacker.power + powerA + extraPower + (stA[`puissance_${type}`] || 0) + (tA[`puissance_${type}`] || 0) + seg(`puissance_${type}`) + lancierBonus + angleMod);
+    const dmgReceived = Math.round((attacker.isGeneral ? generalAttValue : attReussite * effectivePowerAtt) * ratARDef);
 
     // Morale damage (the defender's courage lowers the intimidation)
-    const effectiveIntimidation = attacker.intimidation + (stA[`intimidation_${type}`] || 0) + (tA[`intimidation_${type}`] || 0) + seg(`intimidation_${type}`)
+    const effectiveIntimidation = attacker.isGeneral ? null : attacker.intimidation + (stA[`intimidation_${type}`] || 0) + (tA[`intimidation_${type}`] || 0) + seg(`intimidation_${type}`)
       - (stD[`courage_${type}`] || 0) - (tD[`courage_${type}`] || 0) + angleMod;
-    let moralDmg;
-    if (attacker.isGeneral) moralDmg = Math.max(0, Math.round((attacker.charisma - generalD20 + G.base) * effectiveIntimidation / G.moraleDivisor));
-    else moralDmg = Math.max(0, attReussite * effectiveIntimidation);
+    const moralDmg = attacker.isGeneral ? Math.round(this._generalBlow(attacker.charisma, generalD20)) : Math.max(0, attReussite * effectiveIntimidation);
 
-    // Defence — against a shot only a phalange may absorb, and never against archers
-    defenseChoice = this.effectiveDefense(attacker, target, isCac, defenseChoice);
-    const defends = defenseChoice === 'counter' || defenseChoice === 'absorb';
-    const isAbsorb = defenseChoice === 'absorb';
     let defReussite = 0, defenseSuccess = false, counterDmgReceived = 0, counterMoralDmg = 0;
-    let defBase = null, defEff = null, effectiveArmorAtt = null, ARAtt = null, ratARAtt = null, effectivePowerDef = null, counterIntimidation = null;
+    let defBase = null, defEff = null, effectiveArmorAtt = null, ratARAtt = null, effectivePowerDef = null, counterIntimidation = null;
     let generalD20Def = null, generalAttValueDef = null;
     if (defends) {
       defBase = target.isGeneral ? target.force : target.defense;
@@ -2065,29 +2024,24 @@ class GameRoom {
         - (stA[`precision_${type}`] || 0) - (tA[`precision_${type}`] || 0)
         - heightDiff - angleMod;
       effectiveArmorAtt = Math.max(0, attacker.armor + (stA.armure || 0) + (tA.armure || 0) + seg(`armure_${type}`) + angleMod - armorRedA);
-      ARAtt = NGOAtt * effectiveArmorAtt;
-      ratARAtt = ratio(ARAtt);
-      counterIntimidation = target.intimidation + (stD[`intimidation_${type}`] || 0) + (tD[`intimidation_${type}`] || 0) + seg(`defense_intimidation_${type}`)
-        - (stA[`courage_${type}`] || 0) - (tA[`courage_${type}`] || 0) - angleMod;
-      effectivePowerDef = Math.max(1, target.power + powerD + (stD[`puissance_${type}`] || 0) + (tD[`puissance_${type}`] || 0) + seg(`defense_puissance_${type}`) + lancierBonusDef - angleMod);
+      ratARAtt = this._armorRatio(attacker, effectiveArmorAtt);
+      if (!target.isGeneral) {
+        counterIntimidation = target.intimidation + (stD[`intimidation_${type}`] || 0) + (tD[`intimidation_${type}`] || 0) + seg(`defense_intimidation_${type}`)
+          - (stA[`courage_${type}`] || 0) - (tA[`courage_${type}`] || 0) - angleMod;
+        effectivePowerDef = Math.max(1, target.power + powerD + (stD[`puissance_${type}`] || 0) + (tD[`puissance_${type}`] || 0) + seg(`defense_puissance_${type}`) + lancierBonusDef - angleMod);
+      }
       if (lancierBonusDef) bonuses.push({ side: 'target', type: 'anti_cavalry', text: `Lanciers : +${lancierBonusDef} puissance contre la cavalerie` });
       if (target.isGeneral) {
         generalD20Def = Math.floor(this._random() * 20) + 1;
-        generalAttValueDef = target.force - generalD20Def + G.base;
+        generalAttValueDef = this._generalBlow(target.force, generalD20Def);
         defenseSuccess = true;
-        counterDmgReceived = Math.round(generalAttValueDef * (target.power + powerD) / G.powerDivisor * ratARAtt / (G.damageDivisor * (isAbsorb ? 2 : 1)));
-        const rawCounterMoral = Math.round((target.charisma - generalD20Def + G.base) * counterIntimidation / G.moraleDivisor);
-        counterMoralDmg = Math.max(0, isAbsorb ? Math.round(rawCounterMoral / 2) : rawCounterMoral);
+        counterDmgReceived = Math.round(generalAttValueDef * ratARAtt);
+        counterMoralDmg = Math.round(this._generalBlow(target.charisma, generalD20Def));
       } else {
         for (let i = 0; i < NGODef; i++) if (Math.floor(this._random() * 20) + 1 <= defEff) defReussite++;
         defenseSuccess = defReussite > 0;
-        counterDmgReceived = Math.round(defReussite * effectivePowerDef * ratARAtt / (isAbsorb ? 2 : 1));
-        counterMoralDmg = Math.max(0, isAbsorb ? Math.round(defReussite * counterIntimidation / 2) : defReussite * counterIntimidation);
-      }
-      if (!isCac) { counterDmgReceived = 0; counterMoralDmg = 0; }
-      if (isAbsorb) {
-        dmgReceived = Math.ceil(dmgReceived / 2);
-        moralDmg = Math.ceil(moralDmg / 2);
+        counterDmgReceived = Math.round(defReussite * effectivePowerDef * ratARAtt);
+        counterMoralDmg = Math.max(0, defReussite * counterIntimidation);
       }
     }
 
@@ -2100,7 +2054,7 @@ class GameRoom {
       modAtkTerrain: (tA[`attack_${type}`] || 0),
       modEsquive: -((stD[`esquive_${type}`] || 0) + (tD[`esquive_${type}`] || 0)),
       modHauteur: heightDiff, modNuit: nightMod || null, extraAttack, extraPower,
-      effectiveArmorDef, ARDef, baseArmorDef: target.armor,
+      effectiveArmorDef, baseArmorDef: target.armor,
       modArmorDefAngle: angleMod ? -angleMod : null,
       modArmorDefStance: (stD.armure || 0),
       phalangeBonus, lancierRangedBonus,
@@ -2108,7 +2062,6 @@ class GameRoom {
       ratARDef: Math.round(ratARDef * 1000) / 1000,
       effectivePowerAtt, basePowerAtt: attacker.power, lancierBonus,
       modPwrAtt: (stA[`puissance_${type}`] || 0) + (tA[`puissance_${type}`] || 0) + seg(`puissance_${type}`),
-      degatsUnitaire: Math.round(degatsUnitaire * 100) / 100,
       dmgReceived,
       defBase, defEff, defReussite: defends ? defReussite : null,
       modDefAngle: defends ? (angleMod ? -angleMod : null) : null,
@@ -2122,7 +2075,6 @@ class GameRoom {
       effectiveArmorAtt, baseArmorAtt: attacker.armor,
       modArmorAttStance: defends ? (stA.armure || 0) : null,
       modArmorAttTerrain: defends ? (tA.armure || 0) : null,
-      ARAtt,
       ratARAtt: ratARAtt !== null ? Math.round(ratARAtt * 1000) / 1000 : null,
       counterDmgReceived, counterMoralDmg,
       effectiveIntimidation,
@@ -2134,7 +2086,7 @@ class GameRoom {
       moralDmg,
       attackerCharisma: attacker.isGeneral ? attacker.charisma : null,
       defenderCharisma: target.isGeneral ? target.charisma : null,
-      defenseChoice,
+      defenseChoice: defends ? 'counter' : 'rien',
       attackerStance: attacker.stance,
       defenderStance: target.stance,
       attackerTerrain: this.terrainData[hexKey(attacker.q, attacker.r)] || 'plain',
@@ -2168,7 +2120,7 @@ class GameRoom {
         for (const p of this.players) {
           if (p.id === playerId || p.isEliminated || this.areAllies(playerId, p.id)) continue;
           if (p.units.length < myCount) {
-            for (const u of p.units) if (!u.isGeneral) { u.morale -= 1; if (u.morale < 0 && !u.isFleeing) { u.stance = 'marche'; u.isFleeing = true; } }
+            for (const u of p.units) if (!u.isGeneral) { u.morale -= 1; this._checkRout(u); }
             combatLog.effects.push(`Moral de ${p.name} réduit de 1`);
           }
         }

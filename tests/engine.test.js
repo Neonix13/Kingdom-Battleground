@@ -156,7 +156,7 @@ test('combat (NGO) : 1 dé par 5 de vitalité, dégâts = réussites × puissanc
   room.terrainData['0,0'] = 'plain'; room.terrainData['1,0'] = 'plain';
   room.heightData['0,0'] = 0; room.heightData['1,0'] = 0;
   room.segmentData = {};
-  const r = room._resolveCombat(a, t, true, 'rien');
+  const r = room._resolveCombat(a, t, true, false);
   const ngoA = Math.floor(a.vitality / RULES.combat.diceDivisor), ngoD = Math.floor(t.vitality / RULES.combat.diceDivisor);
   assert.equal(r.breakdown.NGOAtt, ngoA);
   assert.equal(r.breakdown.attReussite, ngoA);
@@ -177,12 +177,12 @@ test('combat : courage du défenseur (posture) retranché de l\'intimidation, an
   room.heightData['0,0'] = 0; room.heightData['1,0'] = 0;
   room.segmentData = {};
   t.stance = 'charge'; t.facing = 3; // facing the attacker: Charge courage_cac +1, front angle +2 (charge table)
-  const front = room._resolveCombat(a, t, true, 'rien');
+  const front = room._resolveCombat(a, t, true, false);
   assert.equal(front.breakdown.modCourageDef, -1);
   assert.equal(front.breakdown.modAngle, 2);
   assert.equal(front.breakdown.effectiveIntimidation, a.intimidation - 1 + 2);
   t.stance = 'combat'; t.facing = 0; // attacker behind
-  const back = room._resolveCombat(a, t, true, 'rien');
+  const back = room._resolveCombat(a, t, true, false);
   assert.equal(back.breakdown.modAngle, 4);
   assert.equal(back.breakdown.angleName, 'dos');
 });

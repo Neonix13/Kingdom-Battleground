@@ -3,7 +3,6 @@
 // (speed, the attack, the ability), so a turn always ends; when nothing useful is left it ends the turn.
 const GENERALS = require('../data/generals');
 const rules = require('../rules');
-const AIAgent = require('../../simulation/AIAgent');
 const { hexDistance, hexKey, segmentEdgeKey, hexFacing } = require('../HexUtils');
 const { distanceField, reachableGoal } = require('./pathing');
 const { buildWorld, inRange, unitValue, centroid, nearestHex, loneGeneralGoal } = require('./world');
@@ -15,7 +14,6 @@ const { RULES } = rules;
 // Abilities that have an effect in GameRoom.useGeneralAbility
 const USABLE_ABILITIES = new Set(['ou_ki', 'mou_bu', 'ri_boku']);
 const COVER = new Set(['forest', 'building']);
-const simAgent = new AIAgent('bot');
 
 const isRanged = (u) => (u.range || 1) > 1;
 const isMountedUnit = (u) => rules.isMounted(u);
@@ -50,9 +48,11 @@ function strike(world, a, t, fq, fr, extra = null) {
   const ranged = hexDistance(fq, fr, t.q, t.r) > 1;
   const type = ranged ? 'tir' : 'cac';
   if (!ranged && a.isGeneral && t.isGeneral) {
-    const edge = (a.force - t.force) / 20;
-    const p = Math.max(0.1, Math.min(0.9, 0.5 + edge));
-    return { pHit: p, dmg: a.power * 2, expected: p * a.power * 2, kill: t.vitality <= a.power * 2, duel: true };
+    // to the death: the share of the blows each needs to win
+    const blows = (x, y) => y.vitality / Math.max(1, room._generalBlow(x.force, 10.5) * room._armorRatio(y, y.armor));
+    const mine = blows(a, t), theirs = blows(t, a);
+    const p = Math.max(0.02, Math.min(0.98, 0.5 + (theirs - mine) / (theirs + mine)));
+    return { pHit: p, dmg: t.vitality, expected: p * t.vitality, kill: p > 0.5, duel: true };
   }
   const A = mods(room, a, fq, fr);
   const D = mods(room, t, t.q, t.r);
@@ -63,16 +63,15 @@ function strike(world, a, t, fq, fr, extra = null) {
   const atk = (a.isGeneral ? a.force : a.attack) + (A.st[`attack_${type}`] || 0) + (A.te[`attack_${type}`] || 0)
     - (D.st[`esquive_${type}`] || 0) - (D.te[`esquive_${type}`] || 0) + h + night + ang + (ex.attack || 0);
   const pDie = Math.max(0, Math.min(1, atk / 20));
-  const ngoA = Math.max(1, Math.floor(a.vitality / C.diceDivisor)), ngoD = Math.max(1, Math.floor(t.vitality / C.diceDivisor));
+  const ngoA = Math.max(1, Math.floor(a.vitality / C.diceDivisor));
   const abD = room.ability(t);
   const rangedArmor = ranged && abD ? (abD.type === 'defend_ranged' ? abD.value : abD.type === 'anti_cavalry' ? (RULES.abilities.anti_cavalry.rangedArmor || 0) : 0) : 0;
-  const ar = ngoD * Math.max(0, t.armor + (D.st.armure || 0) + (D.te.armure || 0) + rangedArmor - ang);
-  const ratio = 1 - ar / (ar + C.armorK);
+  const ratio = room._armorRatio(t, Math.max(0, t.armor + (D.st.armure || 0) + (D.te.armure || 0) + rangedArmor - ang));
   const abA = room.ability(a);
   const lancer = abA && abA.type === 'anti_cavalry' && RULES.abilities.antiCavalryCategories.includes(t.category) ? abA.value : 0;
-  const power = Math.max(1, a.power + (A.st[`puissance_${type}`] || 0) + (A.te[`puissance_${type}`] || 0) + lancer + ang + (ex.power || 0));
+  const power = a.isGeneral ? 0 : Math.max(1, a.power + (A.st[`puissance_${type}`] || 0) + (A.te[`puissance_${type}`] || 0) + lancer + ang + (ex.power || 0));
   let dmg;
-  if (a.isGeneral) dmg = (a.force - 10.5 + C.general.base) * a.power / C.general.powerDivisor * ratio / C.general.damageDivisor;
+  if (a.isGeneral) dmg = room._generalBlow(a.force, 10.5) * ratio;
   else dmg = ngoA * pDie * power * ratio;
   const pHit = a.isGeneral ? 1 : 1 - Math.pow(1 - pDie, ngoA);
   return { pHit, dmg, expected: dmg, kill: dmg >= t.vitality, duel: false };
@@ -87,7 +86,7 @@ function targetScore(world, profile, a, t, fq, fr) {
     const ans = world.room.mode === 'simultaneous' ? (t.isGeneral ? 'counter' : (RULES.simultaneous.stanceReaction[t.stance] || 'counter')) : 'counter';
     if (ans !== 'rien') {
       const back = strike(world, t, { ...a, q: fq, r: fr, facing: hexFacing(fq, fr, t.q, t.r) }, t.q, t.r);
-      const taken = back.expected * (ans === 'absorb' ? 0.5 : 1);
+      const taken = back.expected;
       score -= Math.min(100, taken / Math.max(1, a.vitality) * 100) * 0.6 * tactics;
     }
   }
@@ -180,7 +179,7 @@ function planGeneral(world, profile, g, rng, blunder) {
       return act('attack_unit', { attackerId: g.id, targetId: t.id }, 'general_attack');
     }
   }
-  if (!(g.speedRemaining > 0) || profile.hold || g.stunned) return null;
+  if (!(g.speedRemaining > 0) || profile.hold) return null;
   const reach = reachFrom(world, g);
   if (!reach.size) return null;
   const troops = world.mine.filter(u => !u.isGeneral);
@@ -470,17 +469,9 @@ function planBattleStep(room, playerId, profile) {
 function chooseDefense(room, attackId, pending, profile) {
   const target = room.findUnit(pending.targetId);
   if (!target) return 'rien';
-  if (pending.isRanged) return target.typeId === 'phalange' ? 'absorb' : 'rien';
+  if (pending.isRanged) return 'rien';
   const rng = rngFor(room.roomCode, attackId, 'defense');
-  if (rng() < profile.mistake) return pick(rng, ['rien', 'counter', 'absorb']);
-  if (profile.id === 'veteran') {
-    return simAgent.chooseDefense({ targetPlayerId: pending.targetPlayerId, targetQ: target.q, targetR: target.r, isRanged: false, targetTypeId: target.typeId }, room);
-  }
-  const st = target.isGeneral ? {} : room._getStanceMods(target);
-  const te = room._getTerrainMods(target.q, target.r);
-  const defTotal = (target.isGeneral ? target.force : target.defense) + (st.defense_cac || 0) + (te.defense_cac || 0);
-  const healthy = target.vitality > target.maxVitality * 0.4;
-  return defTotal / 20 >= 0.45 && healthy ? 'counter' : 'absorb';
+  return rng() < profile.mistake ? pick(rng, ['rien', 'counter']) : 'counter';
 }
 
 module.exports = {

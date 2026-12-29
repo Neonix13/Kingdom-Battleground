@@ -65,13 +65,13 @@ test('moral : peut devenir négatif, l\'unité fuit seulement en dessous de zér
   const room = simRoom();
   const a = units(room, 'p0').troops[0], t = units(room, 'p1').troops[0];
   t.morale = 10;
-  const res = room._resolveCombat(a, t, true, 'rien');
+  const res = room._resolveCombat(a, t, true, false);
   res.moralDmg = 10; res.dmgReceived = 0;
-  room._applyCombat(a, t, true, 'rien', res, room.getPlayer('p0'), room.getPlayer('p1'));
+  room._applyCombat(a, t, true, false, res, room.getPlayer('p0'), room.getPlayer('p1'));
   assert.equal(t.morale, 0);
   assert.ok(!t.isFleeing, 'à zéro : tient encore');
   res.moralDmg = 5;
-  room._applyCombat(a, t, true, 'rien', res, room.getPlayer('p0'), room.getPlayer('p1'));
+  room._applyCombat(a, t, true, false, res, room.getPlayer('p0'), room.getPlayer('p1'));
   assert.equal(t.morale, -5);
   assert.ok(t.isFleeing, 'sous zéro : fuit');
 });

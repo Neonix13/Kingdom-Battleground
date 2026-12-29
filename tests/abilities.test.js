@@ -42,17 +42,17 @@ test('lanciers : +6 puissance contre la cavalerie et les chars (attaque et ripos
   const room = arena(['lancier', 'archer'], ['cavalier_lourd', 'soldats']);
   const l = unitOf(room, 'p0', 'lancier'), c = unitOf(room, 'p1', 'cavalier_lourd'), s = unitOf(room, 'p1', 'soldats');
   put(room, l, 3, 3); put(room, c, 4, 3);
-  const r1 = room._resolveCombat(l, c, true, 'rien');
+  const r1 = room._resolveCombat(l, c, true, false);
   assert.equal(r1.breakdown.lancierBonus, 6);
-  assert.equal(r1.breakdown.effectivePowerAtt, room._resolveCombat(l, { ...c, category: 'Infanterie' }, true, 'rien').breakdown.effectivePowerAtt + 6);
+  assert.equal(r1.breakdown.effectivePowerAtt, room._resolveCombat(l, { ...c, category: 'Infanterie' }, true, false).breakdown.effectivePowerAtt + 6);
   assert.ok(r1.bonuses.some(b => b.type === 'anti_cavalry'));
-  const r2 = room._resolveCombat(c, l, true, 'counter');
+  const r2 = room._resolveCombat(c, l, true, true);
   assert.equal(r2.breakdown.lancierBonusDef, 6);
   const a = unitOf(room, 'p0', 'archer');
   put(room, a, 3, 5); put(room, l, 9, 7); put(room, s, 5, 5);
-  const shotLancier = room._resolveCombat(a, { ...l, q: 5, r: 4 }, false, 'rien');
+  const shotLancier = room._resolveCombat(a, { ...l, q: 5, r: 4 }, false, false);
   assert.equal(shotLancier.breakdown.lancierRangedBonus, 20);
-  assert.equal(room._resolveCombat(a, s, false, 'rien').breakdown.lancierRangedBonus, 0);
+  assert.equal(room._resolveCombat(a, s, false, false).breakdown.lancierRangedBonus, 0);
 });
 
 test('cavalier lourd : la moitié du moral infligé frappe aussi les ennemis voisins de sa cible', () => {
@@ -60,23 +60,23 @@ test('cavalier lourd : la moitié du moral infligé frappe aussi les ennemis voi
   const c = unitOf(room, 'p0', 'cavalier_lourd'), s = unitOf(room, 'p1', 'soldats'), p = unitOf(room, 'p1', 'pietaille');
   put(room, c, 3, 3); put(room, s, 4, 3); put(room, p, 5, 3);
   room._random = () => 0;
-  const res = room._resolveCombat(c, s, true, 'rien');
+  const res = room._resolveCombat(c, s, true, false);
   assert.ok(res.moralDmg > 0);
   const before = p.morale;
-  const log = room._applyCombat(c, s, true, 'rien', res, room.getPlayer('p0'), room.getPlayer('p1'));
+  const log = room._applyCombat(c, s, true, false, res, room.getPlayer('p0'), room.getPlayer('p1'));
   assert.equal(before - p.morale, Math.floor(res.moralDmg * 50 / 100));
   assert.ok(log.bonuses.some(b => b.type === 'charge_bonus'));
 });
 
-test('phalange : +20 armure contre les tirs, pas d\'encaissement contre les archers', () => {
+test('phalange : +20 armure contre les tirs, aucun test de défense', () => {
   const room = arena(['archer'], ['phalange', 'soldats']);
   const a = unitOf(room, 'p0', 'archer'), ph = unitOf(room, 'p1', 'phalange'), so = unitOf(room, 'p1', 'soldats');
   put(room, a, 2, 3); put(room, ph, 4, 3); put(room, so, 4, 4);
-  const r = room._resolveCombat(a, ph, false, 'absorb');
+  const r = room._resolveCombat(a, ph, false, true);
   assert.equal(r.breakdown.phalangeBonus, 20);
-  assert.equal(r.breakdown.defenseChoice, 'rien', 'contre des archers la phalange n\'encaisse pas');
+  assert.equal(r.breakdown.defenseChoice, 'rien', 'visée par un tir, elle ne se défend pas');
   assert.ok(r.bonuses.some(b => b.type === 'defend_ranged'));
-  const r2 = room._resolveCombat(a, so, false, 'absorb');
+  const r2 = room._resolveCombat(a, so, false, true);
   assert.equal(r2.breakdown.phalangeBonus, 0);
   assert.equal(r2.breakdown.defReussite, null);
 });
@@ -85,27 +85,27 @@ test('soldats : après leur attaque, un ennemi sous 10 % de vitalité est exécu
   const room = arena(['soldats'], ['pietaille']);
   const s = unitOf(room, 'p0', 'soldats'), p = unitOf(room, 'p1', 'pietaille');
   put(room, s, 3, 3); put(room, p, 4, 3);
-  const res = room._resolveCombat(s, p, true, 'rien');
+  const res = room._resolveCombat(s, p, true, false);
   res.dmgReceived = Math.max(1, res.dmgReceived || 1);
   p.vitality = Math.floor(p.maxVitality * 0.1) - 1 + res.dmgReceived;
-  const log = room._applyCombat(s, p, true, 'rien', res, room.getPlayer('p0'), room.getPlayer('p1'));
+  const log = room._applyCombat(s, p, true, false, res, room.getPlayer('p0'), room.getPlayer('p1'));
   assert.equal(log.targetKilled, true);
   assert.ok(log.bonuses.some(b => b.type === 'execute_low_hp'));
   const g = room.getPlayer('p1').units.find(u => u.isGeneral);
   put(room, g, 4, 3);
   g.vitality = 3;
-  const res2 = room._resolveCombat(s, g, true, 'rien');
+  const res2 = room._resolveCombat(s, g, true, false);
   res2.dmgReceived = 1;
-  const log2 = room._applyCombat(s, g, true, 'rien', res2, room.getPlayer('p0'), room.getPlayer('p1'));
+  const log2 = room._applyCombat(s, g, true, false, res2, room.getPlayer('p0'), room.getPlayer('p1'));
   assert.ok(!(log2.bonuses || []).some(b => b.type === 'execute_low_hp'));
   // riposte of soldiers: no execution
   const room2 = arena(['pietaille'], ['soldats']);
   const pa = unitOf(room2, 'p0', 'pietaille'), sd = unitOf(room2, 'p1', 'soldats');
   put(room2, pa, 3, 3); put(room2, sd, 4, 3);
-  const r3 = room2._resolveCombat(pa, sd, true, 'counter');
+  const r3 = room2._resolveCombat(pa, sd, true, true);
   r3.counterDmgReceived = 1; r3.dmgReceived = 0;
   pa.vitality = Math.floor(pa.maxVitality * 0.1) - 1 + 1;
-  const log3 = room2._applyCombat(pa, sd, true, 'counter', r3, room2.getPlayer('p0'), room2.getPlayer('p1'));
+  const log3 = room2._applyCombat(pa, sd, true, true, r3, room2.getPlayer('p0'), room2.getPlayer('p1'));
   assert.ok(!(log3.bonuses || []).some(b => b.type === 'execute_low_hp'));
 });
 

@@ -125,13 +125,8 @@
       archerTypes: ['archer', 'archer_elite'],
     },
     duel: {
-      maxRounds: 3,          // exchanges
-      die: 20,               // each exchange: d20 + Force for both generals, the higher one strikes
-      armorFactor: 0.5,      // strike = weapon damage + margin - armor x 0.5 (min 1)
-      loserMoraleShock: 0.15, // loser's army loses 15% of max morale
       winnerMoraleBoost: 0.10, // winner's units within boostRadius gain 10% of max morale
       boostRadius: 5,
-      // the beaten general cannot move during his next turn
     },
     objectives: {
       defaultPoints: 1,      // points per round for each objective held
