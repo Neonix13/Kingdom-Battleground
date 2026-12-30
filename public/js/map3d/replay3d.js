@@ -108,7 +108,7 @@ export async function mountReplay3d(rep, { container, canvas, onProgress, contro
   });
 
   let state = model.stateAt(0);
-  const bridgeLike = { get state() { return { timeOfDay: state.timeOfDay, turn: state.turn, manche: state.manche, units: [...state.units.values()] }; }, selectedUnit: null };
+  const bridgeLike = { get state() { return { timeOfDay: state.timeOfDay, turn: state.turn, manche: state.manche, currentPlayerId: state.currentPlayerId, players: rep.players, units: [...state.units.values()] }; }, getPlayerColor, selectedUnit: null };
   const ui = createGameUI({ world, container, bridge: bridgeLike, getView: () => ({ active: true }) });
   world.frameHooks.push((dt) => ui.update(dt));
 

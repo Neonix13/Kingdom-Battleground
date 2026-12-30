@@ -127,7 +127,8 @@ const maxAniso = renderer.capabilities.getMaxAnisotropy();
 
 const scene = new THREE.Scene();
 const FOG_COLOR = new THREE.Color(0xbccad6);
-scene.fog = new THREE.FogExp2(FOG_COLOR.getHex(), 0.0027);
+const HAZE = 0.0027;
+scene.fog = new THREE.FogExp2(FOG_COLOR.getHex(), HAZE);
 scene.background = FOG_COLOR.clone();
 
 // camera: the DESIRED camera (controls, fly-ins, auto camera, keyboard); renderCam: what is drawn, derived from it
@@ -1711,7 +1712,7 @@ const SUR = { half: 380, n: 500, a: 0.15 };
 const SN = SUR.n + 1;
 const sAxis = new Float32Array(SN);
 for (let i = 0; i < SN; i++) { const u = i / SUR.n * 2 - 1; sAxis[i] = SUR.half * (SUR.a * u + (1 - SUR.a) * u * u * u); }
-let surGeo;
+let surGeo, surMesh, streamMesh = null;
 {
   const count = SN * SN;
   const pos = new Float32Array(count * 3);
@@ -1769,7 +1770,7 @@ let surGeo;
   surGeo.setAttribute('terrainBlendIds', new THREE.BufferAttribute(bIds, 3));
   surGeo.setAttribute('terrainBlendWeights', new THREE.BufferAttribute(bW, 3));
   surGeo.computeBoundingSphere();
-  const surMesh = new THREE.Mesh(surGeo, makeTerrainMaterial({ snow: true }));
+  surMesh = new THREE.Mesh(surGeo, makeTerrainMaterial({ snow: true }));
   surMesh.castShadow = true;
   surMesh.receiveShadow = true;
   scene.add(surMesh);
@@ -1998,12 +1999,14 @@ function setTimeOfDay(hour, { env = true } = {}) {
 
 // Fog-of-war look: 'dark' turns the sky almost black while the fog of war is on, 'light' keeps the normal sky
 const fogLook = { style: 'dark', dark: 0 };
+let roomColor = null; // war table (tabletop.js): the board stands in a dark room, no sky and no haze
 function applyFogLook() {
   if (!timeState.fog) return;
   const k = 1 - 0.9 * fogLook.dark;
   skyU.uDarkSky.value = fogLook.dark;
   scene.fog.color.copy(timeState.fog).multiplyScalar(k);
   G.uFogSunCol.value.copy(timeState.fogSun).multiplyScalar(k);
+  if (roomColor) { scene.fog.color.copy(roomColor); G.uFogSunCol.value.setRGB(0, 0, 0); }
   scene.background.copy(scene.fog.color);
   clouds.material.uniforms.uOpacity.value = 1 - fogLook.dark;
   for (const m of waterMats) {
@@ -2090,7 +2093,7 @@ waterMats.push(waterMat);
     g.setAttribute('aSteep', new THREE.Float32BufferAttribute(steep, 1));
     g.setIndex(idx);
     const ribbonMat = createWaterMaterial({ ...waterArgs, ribbon: true });
-    const ribbons = new THREE.Mesh(g, ribbonMat);
+    const ribbons = streamMesh = new THREE.Mesh(g, ribbonMat);
     ribbons.renderOrder = 2;
     scene.add(ribbons);
     waterMats.push(ribbonMat);
@@ -3069,6 +3072,19 @@ return {
   camGuard, surfaceHeight: (x, z) => camGuard.surface(x, z),
   applyQuality, qualityHooks, frameHooks, resizeHooks,
   setGrid(v) { terrainUniforms.uGrid.value = v; }, get grid() { return terrainUniforms.uGrid.value; },
+  // scenery around the board, for the war table (tabletop.js): ground mesh on its own grid of SN x SN lines, water plane
+  surroundings: { ground: surMesh, streams: streamMesh, water, plants: vegGroup, size: SUR.half * 2, axis: sAxis, SN, sky: [sky, clouds, stars, moon, birds, farTrees] },
+  get room() { return !!roomColor; },
+  setRoom(color) {
+    roomColor = color || null;
+    const indoor = !!roomColor, l = LEVELS[governor.level];
+    for (const o of [sky, clouds, stars, moon, birds]) o.visible = !indoor;
+    farTrees.visible = !indoor && l.far;
+    if (window.kbMapBusy && !indoor) clouds.visible = false;
+    scene.fog.density = indoor ? 0 : window.kbMapBusy ? 0.0006 : HAZE;
+    applyFogLook();
+  },
+  HAZE, sunLight,
   sunDir, G, layers: boardLayers, objectives: objectiveMarkers, map: mapDoc,
   // base-camp banners in the colours of the army deployed in each fixed zone: [{ zone, color, emblem }]
   setCampColors: (owners) => bannerSet && bannerSet.setZoneColors(owners),

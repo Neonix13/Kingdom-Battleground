@@ -34,7 +34,7 @@ body.v3-photo #v3-photo-bar { display:flex; }
 `;
 
 const CAM_CODES = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Equal', 'Minus', 'NumpadAdd', 'NumpadSubtract', 'PageUp', 'PageDown']);
-const DEFAULTS = { quality: 'auto', grid: 0.16, plates: 'auto', hour: 'auto', camSpeed: 1, staging: true, combatCard: 'full', combatClose: 'mine', followPlayback: true, dice: true, killCam: true, dof: true, colors: 'kingdom', fogStyle: 'dark', edgeScroll: true };
+const DEFAULTS = { quality: 'auto', grid: 0.16, plates: 'auto', hour: 'auto', camSpeed: 1, staging: true, combatCard: 'full', combatClose: 'mine', followPlayback: true, dice: true, killCam: true, dof: true, colors: 'kingdom', fogStyle: 'dark', edgeScroll: true, tabletop: false };
 
 export function createGameUI({ world, container, bridge, getView }) {
   const style = document.createElement('style');
@@ -63,6 +63,7 @@ export function createGameUI({ world, container, bridge, getView }) {
   const levelOpts = world.LEVELS.map((l, i) => `<option value="${i}">${l.name}</option>`).join('');
   panel.innerHTML = `
     <h4>RÉGLAGES 3D<button type="button" class="v3-close" aria-label="Fermer" title="Fermer (Échap)">×</button></h4>
+    <label title="Le champ de bataille devient une maquette posée sur une table, les généraux des joueurs réfléchissent autour. Dézoomez pour les voir.">Table de guerre (expérimental) <input type="checkbox" data-k="tabletop"></label>
     <label>Couleurs <select data-k="colors"><option value="kingdom">Kingdom (chaudes, contrastées)</option><option value="naturel">Naturelles</option></select></label>
     <label>Brouillard de guerre <select data-k="fogStyle"><option value="dark">Sombre (ciel noir)</option><option value="light">Léger (ciel normal)</option></select></label>
     <label>Qualité <select data-k="quality"><option value="auto">Auto (60 fps)</option>${levelOpts}</select></label>
@@ -125,6 +126,25 @@ export function createGameUI({ world, container, bridge, getView }) {
       if (k && typeof window.render === 'function') window.render();
     }
     if (!k || k === 'hour') applyHour();
+    if (k === 'tabletop' || (!k && settings.tabletop)) applyTabletop(!!k);
+  }
+  let tabletop = null;
+  async function applyTabletop(show) {
+    try {
+      tabletop ||= (await import('./tabletop.js')).createTabletop(world, {
+        players: () => bridge.state?.players || [],
+        colorOf: (id) => bridge.getPlayerColor?.(id),
+        myId: () => bridge.myId,
+        // same public information as the « PRÊT / RÉFLÉCHIT » line of the HUD
+        isThinking: (id) => {
+          const st = bridge.state, done = window.KBSim?.active() ? KBSim.planning()?.committedIds : null;
+          if (done) return !done.includes(id);
+          return !st?.currentPlayerId || st.currentPlayerId === id;
+        },
+      });
+      await tabletop.set(settings.tabletop);
+      if (show && settings.tabletop && !window.kbMapBusy && !walker.active) tabletop.view();
+    } catch (e) { console.warn('[3D] war table unavailable', e); }
   }
   function applyHour() {
     if (settings.hour === 'auto') {

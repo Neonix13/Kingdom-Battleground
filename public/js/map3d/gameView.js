@@ -139,7 +139,8 @@ export async function mountGameView(bridge, { container }) {
   {
     const C = world.controls, cam = world.camera;
     const sph = new THREE.Spherical(), off = new THREE.Vector3();
-    const pitchFor = (r) => THREE.MathUtils.degToRad(70 - 46 * THREE.MathUtils.smoothstep(r, 4, 55)); // from the vertical
+    // from the vertical; past the battle view (war table), leaning back from the table to see the players around it
+    const pitchFor = (r) => THREE.MathUtils.degToRad(70 - 46 * THREE.MathUtils.smoothstep(r, 4, 55) + 34 * THREE.MathUtils.smoothstep(r, 58, 130));
     let tilt = null, mmb = false, wheelAt = -1e9;
     canvas.addEventListener('pointerdown', (e) => { if (e.button === 1 || e.button === 2) mmb = true; if (e.button === 1) e.preventDefault(); });
     window.addEventListener('pointerup', (e) => { if (e.button === 1 || e.button === 2) mmb = false; });
@@ -148,19 +149,21 @@ export async function mountGameView(bridge, { container }) {
     window.addEventListener('kb-mapmode', (e) => { if (!e.detail) { wheelAt = -1e9; window.kbCamZoomAt = -1e9; tilt = null; } });
     // zoom-out limit of the battle view: wheeling further out switches to the Strategy view (map mode, M); in the
     // Strategy view, wheeling in all the way comes back to the battle view
-    C.maxDistance = 55;
+    const BATTLE_MAX = 55, TABLE_MAX = 175;
+    C.maxDistance = BATTLE_MAX;
     let push = 0;
     canvas.addEventListener('wheel', (e) => {
       wheelAt = performance.now();
       const d = cam.position.distanceTo(C.target);
       if (!mapMode.active) {
-        if (e.deltaY > 0 && d >= C.maxDistance * 0.97) { push = 0; mapMode.enter(); } else push = 0;
+        if (e.deltaY > 0 && d >= C.maxDistance * 0.97 && !world.room) { push = 0; mapMode.enter(); } else push = 0;
       } else if (mapMode.state === 'on') {
         if (e.deltaY < 0 && d <= C.minDistance * 1.05) { push = 0; mapMode.exit(); } else push = 0;
       }
     }, { passive: true });
     world.frameHooks.push((dt) => {
       if (!C.enabled || window.kbMapBusy || document.body.classList.contains('v3-map')) return; // Strategy view (or its transition): its own camera
+      C.maxDistance = world.room ? TABLE_MAX : BATTLE_MAX;
       off.copy(cam.position).sub(C.target);
       sph.setFromVector3(off);
       const base = pitchFor(sph.radius);
@@ -168,7 +171,13 @@ export async function mountGameView(bridge, { container }) {
       if (tilt === null || mmb) { tilt = THREE.MathUtils.clamp(sph.phi - base, -0.6, 0.6); return; }
       const now = performance.now();
       if (now - wheelAt > 450 && now - (window.kbCamZoomAt || -1e9) > 200) return;
-      const want = THREE.MathUtils.clamp(base + tilt, 0.12, C.maxPolarAngle);
+      // leaning back from the war table: the view settles on the whole table, whatever the tilt and the place looked at
+      const back = world.room ? THREE.MathUtils.smoothstep(sph.radius, 58, 115) : 0;
+      if (back > 0) {
+        const k = back * Math.min(1, dt * 5);
+        C.target.x += (world.bounds.BCX - C.target.x) * k; C.target.z += (world.bounds.BCZ - C.target.z) * k;
+      }
+      const want = THREE.MathUtils.clamp(base + tilt * (1 - back), 0.12, C.maxPolarAngle);
       sph.phi += (want - sph.phi) * Math.min(1, dt * 9);
       off.setFromSpherical(sph);
       cam.position.copy(C.target).add(off);

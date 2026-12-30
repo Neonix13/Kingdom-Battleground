@@ -97,7 +97,6 @@ export function createMapMode(world, { onChange } = {}) {
       min: controls.minDistance, max: controls.maxDistance, rotate: controls.enableRotate,
       minPolar: controls.minPolarAngle, maxPolar: controls.maxPolarAngle,
       buttons: { ...controls.mouseButtons }, grid: world.grid,
-      fog: world.scene.fog ? world.scene.fog.density : null, clouds: world.clouds ? world.clouds.visible : null,
       guard: world.camGuard ? world.camGuard.enabled : null, dof: world.dof ? world.dof.user : null,
     };
     // the obstacle guard and the depth of field are made for the orbit view: off while the map is shown
@@ -151,8 +150,8 @@ export function createMapMode(world, { onChange } = {}) {
     controls.maxPolarAngle = saved.maxPolar;
     controls.mouseButtons = saved.buttons;
     world.setGrid(saved.grid);
-    if (world.scene.fog && saved.fog != null) world.scene.fog.density = saved.fog;
-    if (world.clouds && saved.clouds != null) world.clouds.visible = saved.clouds;
+    if (world.scene.fog) world.scene.fog.density = world.room ? 0 : world.HAZE;
+    if (world.clouds) world.clouds.visible = !world.room;
     if (world.camGuard && saved.guard != null) world.camGuard.enabled = saved.guard;
     if (world.dof && saved.dof != null) world.dof.setEnabled(saved.dof);
   }
